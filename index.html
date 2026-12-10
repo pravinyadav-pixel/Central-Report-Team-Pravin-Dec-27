@@ -371,9 +371,9 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
 <div class="toast" id="toast" hidden></div>
 <script>
 /* =====================================================================
-   Team Pravin · Performance Report
-   Data layer: fetch published CSV tabs, parse each report layout,
-   merge everything per counselor.
+   Central Report : Team Pravin
+   Data layer: fetch the "DB" feed tabs (all TLs, aggregated, no PII)
+   from the published sheet and build one record per counselor.
    ===================================================================== */
 "use strict";
 
@@ -381,15 +381,14 @@ const CONFIG = {
   // "Publish to web" link of the sheet "Report Dec : Pravin AY'27" (without ?output=csv)
   PUB_BASE: "https://docs.google.com/spreadsheets/d/e/2PACX-1vT4vrt_ph5XLuueUuimJW914bWmdbJqcnd6s_1Ed3TAl_X2q0xcTWCKWXquefZ2f9k500gX8FZXD0KZ/pub",
   TABS: {
-    counselor: { gid: "515537019",  name: "Counselor Level" },
-    fu:        { gid: "887370037",  name: "FU Summary" },
-    nsat:      { gid: "793142104",  name: "NSAT Lead Summary" },
-    tt:        { gid: "1930136653", name: "TT Analysis" },
-    city:      { gid: "2700002",    name: "City DOD Summary" },
-    dod:       { gid: "1408976978", name: "DOD TT-CC-EC" }
+    calls: { gid: "9900001", name: "DB Calls" },
+    leads: { gid: "9900002", name: "DB Leads" },
+    nsat:  { gid: "9900003", name: "DB NSAT" },
+    fu:    { gid: "9900004", name: "DB FU" },
+    city:  { gid: "9900005", name: "DB City" }
   },
   REFRESH_MINUTES: 5,
-  // Thresholds used for alerts and colouring
+  ACTIVE_DAY_MIN: 60,   // a day counts as active when talktime >= 60 min (same as the report)
   TARGET: { ttPerDayMin: 240, ccPerDay: 60, ecPerDay: 25, fuOverduePct: 10 }
 };
 
@@ -411,6 +410,20 @@ function parseCSV(text) {
   if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
   return rows;
 }
+/** CSV with a header row -> array of objects keyed by header */
+function toObjects(rows) {
+  if (!rows.length) return [];
+  const h = rows[0].map((x) => String(x).trim().toLowerCase());
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || !r.some((x) => String(x).trim() !== "")) continue;
+    const o = {};
+    h.forEach((k, j) => { o[k] = r[j] == null ? "" : String(r[j]).trim(); });
+    out.push(o);
+  }
+  return out;
+}
 
 async function fetchTab(key) {
   const t = CONFIG.TABS[key];
@@ -421,55 +434,34 @@ async function fetchTab(key) {
   if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (tab publish nahi hai?)`);
   const text = await res.text();
   if (/^\s*</.test(text)) throw new Error(`${t.name}: CSV ki jagah web page mila (sign-in / publish setting check karo)`);
-  return parseCSV(text);
+  const rows = parseCSV(text);
+  if (rows[0] && /^#(REF|N\/A|VALUE|ERROR)/i.test(String(rows[0][0]))) throw new Error(`${t.name}: sheet formula error ${rows[0][0]}`);
+  return toObjects(rows);
 }
 
 /* ---------------- value helpers ---------------- */
-const cell = (r, i) => (r && r[i] != null ? String(r[i]).trim() : "");
-const isEmail = (s) => /@/.test(String(s || ""));
 const DASH = /^[-–—]?$/;
-
 function num(v) {
   const s = String(v == null ? "" : v).trim();
-  if (DASH.test(s)) return null;
+  if (DASH.test(s)) return 0;
   const n = parseFloat(s.replace(/[,%\s]/g, ""));
-  return isNaN(n) ? null : n;
+  return isNaN(n) ? 0 : n;
 }
-/** "h:mm:ss" | "h:mm" -> minutes */
-function hmToMin(v) {
+const pad2 = (n) => String(n).padStart(2, "0");
+/** "2026-12-01" | serial 46357 | "12/1/2026" | "1-Dec-2026" -> "2026-12-01" */
+function toISO(v) {
   const s = String(v == null ? "" : v).trim();
-  if (DASH.test(s)) return null;
-  const p = s.split(":").map(Number);
-  if (p.some(isNaN)) return null;
-  if (p.length === 3) return p[0] * 60 + p[1] + p[2] / 60;
-  if (p.length === 2) return p[0] * 60 + p[1];
+  if (!s) return null;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+  if (/^\d{5}(\.\d+)?$/.test(s)) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 864e5); return d.toISOString().slice(0, 10); }
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);   // sheet locale m/d/yyyy
+  if (m) return `${m[3]}-${pad2(m[1])}-${pad2(m[2])}`;
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  m = s.match(/^(\d{1,2})[\s-]([A-Za-z]{3})[A-Za-z]*[\s-](\d{2,4})/);
+  if (m && MON[m[2].toLowerCase()]) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${pad2(MON[m[2].toLowerCase()])}-${pad2(m[1])}`;
   return null;
 }
-/** "m:ss" -> seconds */
-function msToSec(v) {
-  const s = String(v == null ? "" : v).trim();
-  if (DASH.test(s)) return null;
-  const p = s.split(":").map(Number);
-  if (p.some(isNaN)) return null;
-  if (p.length === 2) return p[0] * 60 + p[1];
-  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
-  return null;
-}
-
-const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-/** "10-Dec" | "Tue 8 Dec" | "01-Dec-2026" -> "2026-12-10" */
-function labelToISO(label, refDate) {
-  const m = String(label).match(/(\d{1,2})[\s\-]([A-Za-z]{3})[A-Za-z]*(?:[\s\-,]+(\d{2,4}))?/);
-  if (!m) return null;
-  const mon = MONTHS[m[2].toLowerCase()];
-  if (mon == null) return null;
-  const ref = refDate || new Date();
-  let y = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : ref.getFullYear();
-  if (!m[3] && mon > ref.getMonth() + 1) y -= 1;
-  return `${y}-${String(mon + 1).padStart(2, "0")}-${String(Number(m[1])).padStart(2, "0")}`;
-}
-
-/* ---------------- names, TLs ---------------- */
 function nameFromEmail(email) {
   return String(email).split("@")[0].replace(/[0-9]+$/, "").split(/[._]/).filter(Boolean)
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(" ");
@@ -477,415 +469,295 @@ function nameFromEmail(email) {
 function titleCase(s) {
   return String(s).toLowerCase().split(/\s+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1)).join(" ");
 }
-const tokens = (s) => String(s).toLowerCase().replace(/@.*/, "").replace(/[0-9]+/g, "").split(/[^a-z]+/).filter(Boolean);
-/** "pravin.yadav@pw.live" / "Pravin Yadav" / "Pravin" -> "pravin" */
-function tlKey(s) { const t = tokens(s); return t[0] || ""; }
-
-/** Match a display name ("Md Faizan Ali") to a known email (faizan.ali@…) */
-function matchEmail(name, emails) {
-  const nt = new Set(tokens(name));
-  let best = null, bestScore = 0;
-  for (const e of emails) {
-    const et = tokens(e);
-    if (!et.length) continue;
-    const hit = et.filter((t) => nt.has(t)).length;
-    if (hit === et.length && hit > bestScore) { best = e; bestScore = hit; }
-  }
-  if (best) return best;
-  // fallback: first name + any other token
-  for (const e of emails) {
-    const et = tokens(e);
-    if (et[0] && nt.has(et[0]) && et.slice(1).some((t) => nt.has(t))) return e;
-  }
-  return null;
+const isEmail = (s) => /@/.test(String(s || ""));
+const LEAD_DIMS = [
+  ["slab", "Scholarship slab"], ["class", "Class"], ["stream", "Stream"], ["exam_mode", "Exam mode"], ["nsat_type", "NSAT type"]
+];
+/** NSAT / FU lead category -> fixed key */
+function catKey(c) {
+  const s = String(c).toLowerCase();
+  if (s.startsWith("hot")) return "hot";
+  if (s.startsWith("warm")) return "warm";
+  if (s.startsWith("cold")) return "cold";
+  if (s.includes("junk") || s.includes("not interested")) return "junk";
+  if (s.includes("enrolled")) return "enrolled";
+  if (s.includes("support")) return "support";
+  if (s.includes("closed")) return "closed";
+  return "notDisposed";
 }
 
 /* =====================================================================
-   Parsers: each returns a plain object; they search for headers by text
-   so small layout shifts in the sheet do not break them.
-   ===================================================================== */
-
-/** DOD TT-CC-EC: three blocks (TALKTIME, EFFECTIVE CALLS, CONNECTED CALLS), counselor x date */
-function parseDOD(rows) {
-  const out = { tl: "", dates: [], tt: {}, ec: {}, cc: {}, stats: {} };
-  for (const r of rows.slice(0, 3)) for (const c of r) if (isEmail(c) && !out.tl) out.tl = c.trim().toLowerCase();
-  const blocks = [["TALKTIME", "tt"], ["EFFECTIVE CALLS", "ec"], ["CONNECTED CALLS", "cc"]];
-  for (let i = 0; i < rows.length; i++) {
-    const a = cell(rows[i], 0).toUpperCase();
-    const blk = blocks.find(([k]) => a.startsWith(k));
-    if (!blk) continue;
-    const key = blk[1];
-    const head = rows[i + 1] || [];
-    const dateCols = [];
-    head.forEach((h, j) => { if (j >= 1 && /^\d{1,2}-[A-Za-z]{3}/.test(String(h).trim())) dateCols.push([j, labelToISO(h)]); });
-    dateCols.forEach(([, d]) => { if (d && !out.dates.includes(d)) out.dates.push(d); });
-    for (let k = i + 2; k < rows.length; k++) {
-      const r = rows[k];
-      const name = cell(r, 0);
-      if (/^TL TOTAL/i.test(name)) break;
-      if (blocks.some(([b]) => name.toUpperCase().startsWith(b))) break;
-      if (!isEmail(name)) continue;
-      const email = name.toLowerCase();
-      out[key][email] = {};
-      out.stats[email] = out.stats[email] || {};
-      for (const [j, d] of dateCols) {
-        const v = key === "tt" ? hmToMin(cell(r, j)) : num(cell(r, j));
-        out[key][email][d] = v || 0;
-      }
-    }
-  }
-  out.dates.sort();
-  return out;
-}
-
-/** TT Analysis: one row per associate */
-function parseTT(rows) {
-  const out = { rows: {}, buckets: [] };
-  const h = rows.findIndex((r) => cell(r, 0).toLowerCase() === "associate" && cell(r, 1).toLowerCase() === "tl");
-  if (h < 0) throw new Error("TT Analysis: header not found");
-  const head = rows[h].map((x) => String(x).trim());
-  const idx = (re) => head.findIndex((x) => re.test(x));
-  const col = {
-    autoCC: idx(/^Auto Campaign Connected/i),
-    autoConnPct: idx(/^Auto Connected %/i),
-    autoEC: idx(/^Auto Campaign Effective/i),
-    autoEffPct: idx(/^Effective % \(of Auto/i),
-    manualCC: idx(/^Followup \+ Manual Connected$/i),
-    manualPct: idx(/^Manual Connected %/i),
-    autoTT: idx(/^Total Talktime Auto/i),
-    autoAvg: idx(/^Average Talktime/i),
-    autoLeads: idx(/^Auto Connected Leads/i),
-    effLeads: idx(/^Effective Leads/i),
-    effLeadPct: idx(/^Effective Lead %/i)
-  };
-  // duration buckets: count column followed by its % column
-  head.forEach((x, j) => {
-    if (/(sec|mins?)/i.test(x) && !/%$/.test(x) && /%$/.test(head[j + 1] || "") && !/Talktime|Calls|Connected|Leads/i.test(x)) {
-      out.buckets.push({ label: x.replace(/\s+/g, " "), c: j, p: j + 1 });
-    }
-  });
-  for (let k = h + 1; k < rows.length; k++) {
-    const r = rows[k];
-    const a = cell(r, 0);
-    if (!isEmail(a)) continue;
-    const g = (c) => (c >= 0 ? cell(r, c) : "");
-    out.rows[a.toLowerCase()] = {
-      tl: cell(r, 1).toLowerCase(),
-      autoCC: num(g(col.autoCC)), autoConnPct: num(g(col.autoConnPct)),
-      autoEC: num(g(col.autoEC)), autoEffPct: num(g(col.autoEffPct)),
-      manualCC: num(g(col.manualCC)), manualPct: num(g(col.manualPct)),
-      autoTTmin: hmToMin(g(col.autoTT)), autoAvgSec: msToSec(g(col.autoAvg)),
-      autoLeads: num(g(col.autoLeads)), effLeads: num(g(col.effLeads)), effLeadPct: num(g(col.effLeadPct)),
-      buckets: out.buckets.map((b) => ({ n: num(cell(r, b.c)) || 0, p: num(cell(r, b.p)) || 0 }))
-    };
-  }
-  return out;
-}
-
-/** Counselor Level: one block per counselor, metrics as rows, MTD + day columns */
-function parseCounselorLevel(rows) {
-  const out = { tl: "", reportDate: "", people: {} };
-  for (const r of rows.slice(0, 6)) {
-    if (/FILTERS/i.test(cell(r, 0)) && isEmail(cell(r, 2))) out.tl = cell(r, 2).toLowerCase();
-  }
-  let cur = null, dateCols = [];
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    const a = cell(r, 0);
-    if (isEmail(a) && cell(r, 1).toUpperCase() === "MTD") {
-      const email = a.toLowerCase();
-      cur = out.people[email] = { pod: "", campaigns: [], m: {} };
-      dateCols = [];
-      for (let j = 2; j < r.length && j < 40; j++) {
-        const d = labelToISO(cell(r, j));
-        if (d) dateCols.push([j, d]); else if (cell(r, j) === "") break;
-      }
-      continue;
-    }
-    if (!cur || !a) continue;
-    if (/CALLING PRODUCTIVITY/i.test(a)) {
-      const m = a.match(/POD:\s*([^\s•]+@[^\s•]+)/i);
-      if (m) cur.pod = m[1].toLowerCase();
-      continue;
-    }
-    if (/^Campaign\s*\d/i.test(a)) { const v = cell(r, 2) || cell(r, 1); if (v) cur.campaigns.push(v); continue; }
-    if (/LEAD CATEGORY/i.test(a)) continue;
-    const daily = {};
-    for (const [j, d] of dateCols) daily[d] = cell(r, j);
-    cur.m[a] = { mtd: cell(r, 1), daily };
-  }
-  return out;
-}
-/** read a Counselor Level metric by label prefix */
-function clGet(cl, prefix, conv) {
-  if (!cl) return null;
-  const k = Object.keys(cl.m).find((x) => x.toLowerCase().startsWith(prefix.toLowerCase()));
-  if (!k) return null;
-  return (conv || num)(cl.m[k].mtd);
-}
-
-/** shared reader for the "COUNSELOR WISE" tables in FU / NSAT summary tabs */
-function readCounselorWise(rows, title) {
-  const i = rows.findIndex((r) => cell(r, 0).toUpperCase() === title);
-  if (i < 0) return [];
-  const out = [];
-  for (let k = i + 1; k < rows.length; k++) {
-    const r = rows[k];
-    const tl = cell(r, 0), name = cell(r, 1);
-    if (!tl && !name) { if (out.length) break; continue; }
-    if (/^team lead$/i.test(tl) || !name || tl.toUpperCase() === "TOTAL") continue;
-    out.push(r);
-  }
-  return out;
-}
-function dumpLine(rows) {
-  for (const r of rows.slice(0, 4)) { const a = cell(r, 0); if (/dump date/i.test(a)) return a; }
-  return "";
-}
-
-function parseFU(rows) {
-  const list = readCounselorWise(rows, "COUNSELOR WISE").map((r) => ({
-    tl: cell(r, 0), name: cell(r, 1),
-    todayHot: num(cell(r, 2)) || 0, todayWarm: num(cell(r, 3)) || 0, today: num(cell(r, 4)) || 0,
-    odHot: num(cell(r, 5)) || 0, odWarm: num(cell(r, 6)) || 0, overdue: num(cell(r, 7)) || 0,
-    upHot: num(cell(r, 8)) || 0, upWarm: num(cell(r, 9)) || 0, upcoming: num(cell(r, 10)) || 0,
-    total: num(cell(r, 11)) || 0, overduePct: num(cell(r, 12)) || 0
-  }));
-  return { list, info: dumpLine(rows) };
-}
-
-function parseNSAT(rows) {
-  const list = readCounselorWise(rows, "COUNSELOR WISE").map((r) => ({
-    tl: cell(r, 0), name: cell(r, 1),
-    total: num(cell(r, 2)) || 0, hot: num(cell(r, 3)) || 0, warm: num(cell(r, 4)) || 0, cold: num(cell(r, 5)) || 0,
-    junk: num(cell(r, 6)) || 0, enrolled: num(cell(r, 7)) || 0, notDisposed: num(cell(r, 8)) || 0,
-    hwPct: num(cell(r, 9)) || 0, ndPct: num(cell(r, 10)) || 0,
-    projWI: num(cell(r, 11)) || 0, actualWI: num(cell(r, 12)) || 0,
-    fuSet: num(cell(r, 13)) || 0, converted: num(cell(r, 14)) || 0
-  }));
-  return { list, info: dumpLine(rows) };
-}
-
-/** City DOD Summary: counselor x date (form fills) */
-function parseCity(rows) {
-  const out = { rows: {}, dates: [], tlMap: {} };
-  // TL name -> email reference table near the top (e.g. "Pravin | pravin.yadav@pw.live")
-  for (const r of rows.slice(0, 6)) {
-    for (let j = 0; j < r.length - 1; j++) {
-      if (isEmail(cell(r, j + 1)) && cell(r, j) && !isEmail(cell(r, j)) && !/email|used/i.test(cell(r, j))) out.tlMap[tlKey(cell(r, j + 1))] = cell(r, j);
-    }
-  }
-  const h = rows.findIndex((r) => cell(r, 0).toLowerCase() === "counselor" && /total fills/i.test(cell(r, 2)));
-  if (h < 0) throw new Error("City DOD: header not found");
-  const head = rows[h];
-  const dateCols = [];
-  head.forEach((x, j) => { if (j >= 3 && /^\d{1,2}-[A-Za-z]{3}/.test(String(x).trim())) dateCols.push([j, labelToISO(x)]); });
-  out.dates = dateCols.map((d) => d[1]);
-  for (let k = h + 1; k < rows.length; k++) {
-    const r = rows[k];
-    if (!isEmail(cell(r, 0))) continue;
-    const daily = {};
-    for (const [j, d] of dateCols) daily[d] = num(cell(r, j)) || 0;
-    out.rows[cell(r, 0).toLowerCase()] = { tl: cell(r, 1).toLowerCase(), total: num(cell(r, 2)) || 0, days: num(cell(r, 3)) || 0, avg: num(cell(r, 4)) || 0, daily };
-  }
-  return out;
-}
-
-/* =====================================================================
-   Merge: one record per counselor
+   Model
    ===================================================================== */
 function buildModel(src) {
   const people = {};
   const tlNames = {};
-  const ensure = (email) => (people[email] = people[email] || { email, name: nameFromEmail(email), tl: "", pod: "", campaigns: [] });
-  const setTL = (p, t) => { if (t && !p.tl) p.tl = tlKey(t); };
+  const ensure = (e) => (people[e] = people[e] || { email: e, name: nameFromEmail(e), tl: "", pod: "", daily: {}, leadsDaily: {}, cityDaily: {} });
+  const setTL = (p, tl) => { if (tl && isEmail(tl) && !p.tl) p.tl = tl.toLowerCase(); };
+  const dates = new Set();
 
-  const { dod, tt, cl, city, fu, nsat } = src;
-  if (tt) for (const [e, r] of Object.entries(tt.rows)) { const p = ensure(e); setTL(p, r.tl); p.tt = r; }
-  if (city) {
-    Object.assign(tlNames, city.tlMap);
-    for (const [e, r] of Object.entries(city.rows)) { const p = ensure(e); setTL(p, r.tl); p.city = r; }
+  // calls: one row per date x counselor x call source
+  for (const r of src.calls || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.date);
+    if (!isEmail(e) || !d) continue;
+    const p = ensure(e); setTL(p, r.tl_email);
+    if (r.pod && isEmail(r.pod) && !p.pod) p.pod = r.pod.toLowerCase();
+    dates.add(d);
+    const x = p.daily[d] || (p.daily[d] = { tt: 0, cc: 0, ec: 0, fmCC: 0, fmTT: 0, fmEC: 0, b: [0, 0, 0, 0, 0], ab: [0, 0, 0, 0, 0], will: 0 });
+    const tt = num(r.tt_sec), cc = num(r.connected), ec = num(r.effective);
+    const b = [num(r.b1), num(r.b2), num(r.b3), num(r.b4), num(r.b5)];
+    x.tt += tt; x.cc += cc; x.ec += ec; x.will += num(r.will_visit);
+    b.forEach((v, i) => (x.b[i] += v));
+    const s = (r.call_source || "").toLowerCase();
+    if (s === "followup" || s === "manual") { x.fmCC += cc; x.fmTT += tt; x.fmEC += ec; }
+    else b.forEach((v, i) => (x.ab[i] += v));   // auto / campaign calls
   }
-  if (dod) for (const e of Object.keys(dod.tt).concat(Object.keys(dod.cc), Object.keys(dod.ec))) { const p = ensure(e); setTL(p, dod.tl); }
-  if (cl) for (const [e, r] of Object.entries(cl.people)) {
-    const p = ensure(e); setTL(p, cl.tl); p.cl = r; p.pod = r.pod; p.campaigns = r.campaigns;
+  // unique leads per day by category
+  for (const r of src.leads || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.date);
+    if (!isEmail(e) || !d) continue;
+    const p = ensure(e);
+    const x = p.leadsDaily[d] || (p.leadsDaily[d] = { uc: 0, ue: 0, hot: 0, warm: 0, cold: 0, junk: 0, enrolled: 0, support: 0, closed: 0, notDisposed: 0 });
+    const m = String(r.metric || "");
+    const v = num(r.leads);
+    if (/^unique connected/i.test(m)) x.uc += v;
+    else if (/^unique effective/i.test(m)) x.ue += v;
+    else x[catKey(m)] += v;
   }
-  const emails = () => Object.keys(people);
-  const attach = (list, key) => {
-    for (const r of list || []) {
-      const e = matchEmail(r.name, emails()) || "name:" + r.name.toLowerCase();
-      const p = people[e] || (people[e] = { email: e, name: titleCase(r.name), tl: "", pod: "", campaigns: [] });
-      if (!e.startsWith("name:")) p.displayName = titleCase(r.name);
-      setTL(p, r.tl);
-      tlNames[tlKey(r.tl)] = tlNames[tlKey(r.tl)] || titleCase(r.tl);
-      p[key] = r;
-    }
-  };
-  attach(fu && fu.list, "fu");
-  attach(nsat && nsat.list, "nsat");
+  // city form fills
+  for (const r of src.city || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.fill_date);
+    if (!isEmail(e) || !d) continue;
+    const p = ensure(e); setTL(p, r.tl_email);
+    p.cityDaily[d] = (p.cityDaily[d] || 0) + num(r.fills);
+  }
+  // NSAT + FU rows (kept as lists so filters / breakdowns can run on them)
+  const nsat = [], fu = [];
+  let nsatDump = null, fuDump = null;
+  for (const r of src.nsat || []) {
+    const e = (r.counselor || "").toLowerCase();
+    if (!isEmail(e)) continue;
+    const p = ensure(e); setTL(p, r.tl_email);
+    if (r.name && !p.realName) p.realName = titleCase(r.name);
+    if (r.tl_email && r.tl_name) tlNames[r.tl_email.toLowerCase()] = titleCase(r.tl_name);
+    const dd = toISO(r.dump_date); if (dd && (!nsatDump || dd > nsatDump)) nsatDump = dd;
+    nsat.push({ e, slab: r.slab || "(Blank)", class: r.class || "(Blank)", stream: r.stream || "(Blank)", exam_mode: r.exam_mode || "(Blank)", nsat_type: r.nsat_type || "(Blank)",
+      cat: catKey(r.category), leads: num(r.leads), proj: num(r.proj_wi), actual: num(r.actual_wi), fuSet: num(r.fu_set), conv: num(r.converted) });
+  }
+  const fuAll = [];
+  for (const r of src.fu || []) {
+    const e = (r.counselor || "").toLowerCase();
+    if (!isEmail(e)) continue;
+    const dd = toISO(r.dump_date);
+    fuAll.push({ r, e, dd });
+    if (dd && (!fuDump || dd > fuDump)) fuDump = dd;
+  }
+  for (const { r, e, dd } of fuAll) {
+    if (fuDump && dd !== fuDump) continue;           // latest dump only
+    const p = ensure(e); setTL(p, r.tl_email);
+    if (r.name && !p.realName) p.realName = titleCase(r.name);
+    if (r.tl_email && r.tl_name) tlNames[r.tl_email.toLowerCase()] = titleCase(r.tl_name);
+    const b = String(r.bucket || "").toLowerCase();
+    fu.push({ e, slab: r.slab || "(Blank)", class: r.class || "(Blank)", stream: r.stream || "(Blank)", exam_mode: r.exam_mode || "(Blank)", nsat_type: r.nsat_type || "(Blank)",
+      bucket: b.startsWith("today") ? "today" : b.startsWith("over") ? "overdue" : "upcoming", hot: catKey(r.category) === "hot", n: num(r.fu) });
+  }
 
   for (const p of Object.values(people)) {
-    if (p.displayName) p.name = p.displayName;
-    if (!tlNames[p.tl] && p.tl) tlNames[p.tl] = p.tl.charAt(0).toUpperCase() + p.tl.slice(1);
+    if (p.realName) p.name = p.realName;
+    if (p.tl && !tlNames[p.tl]) tlNames[p.tl] = nameFromEmail(p.tl);
   }
-  return { people, tlNames, dod, info: { fu: fu && fu.info, nsat: nsat && nsat.info } };
+  // lead filter options
+  const options = {};
+  for (const [k] of LEAD_DIMS) options[k] = Array.from(new Set(nsat.map((x) => x[k]).concat(fu.map((x) => x[k])))).sort(sortDim);
+  return { people, tlNames, dates: Array.from(dates).sort(), nsat, fu, nsatDump, fuDump, options };
+}
+/** natural sort for slabs like "30%", "35-40%", "No Scholarship" */
+function sortDim(a, b) {
+  const na = parseFloat(a), nb = parseFloat(b);
+  if (!isNaN(na) && !isNaN(nb)) return na - nb;
+  if (!isNaN(na)) return -1;
+  if (!isNaN(nb)) return 1;
+  return String(a).localeCompare(String(b));
 }
 
-/* period helpers on DOD dates */
-function activeDates(dod) {
-  if (!dod) return [];
-  return dod.dates.filter((d) => ["tt", "cc", "ec"].some((k) => Object.values(dod[k]).some((s) => (s[d] || 0) > 0)));
-}
-function periodDates(dod, period) {
-  const act = activeDates(dod);
+/* period helpers */
+function periodDates(model, period) {
+  const all = model.dates;
+  const act = all.filter((d) => Object.values(model.people).some((p) => p.daily[d] && (p.daily[d].tt > 0 || p.daily[d].cc > 0)));
   if (!act.length) return [];
   const last = act[act.length - 1];
-  if (period === "all") return dod.dates.filter((d) => d <= last);
+  if (period === "all") return all.filter((d) => d <= last);
   if (period === "1") return [last];
   if (period === "7") {
     const [y, m, d] = last.split("-").map(Number);
     const f = new Date(Date.UTC(y, m - 1, d - 6)).toISOString().slice(0, 10);
-    return dod.dates.filter((d) => d >= f && d <= last);
+    return all.filter((x) => x >= f && x <= last);
   }
-  return dod.dates.filter((d) => d.slice(0, 7) === last.slice(0, 7) && d <= last);
+  return all.filter((x) => x.slice(0, 7) === last.slice(0, 7) && x <= last);
 }
 
 /* =====================================================================
-   Metrics: one row per counselor for the chosen TL + calling period
+   Metrics: one row per counselor for the chosen TL, period and lead filters
    ===================================================================== */
 "use strict";
 
 const FMT = {
-  hm: (m) => (m == null ? "–" : `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, "0")}`),
-  ms: (s) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`),
+  hm: (m) => (m == null ? "–" : `${Math.floor(m / 60)}:${String(Math.min(59, Math.round(m % 60))).padStart(2, "0")}`),
+  ms: (s) => (s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.min(59, Math.round(s % 60))).padStart(2, "0")}`),
   pct: (v) => (v == null ? "–" : `${v.toFixed(1)}%`),
   int: (v) => (v == null ? "–" : Math.round(v).toLocaleString("en-IN")),
   dec1: (v) => (v == null ? "–" : v.toFixed(1)),
   score: (v) => (v == null ? "–" : Math.round(v).toString())
 };
 
-/* group, label, format, which direction is good, source */
 const METRICS = [
-  // calling (period based, from DOD TT-CC-EC)
-  { key: "ttAvg", label: "Talktime / day", short: "TT/day", group: "Calling", fmt: "hm", better: "high", src: "DOD" },
-  { key: "ccAvg", label: "Connected calls / day", short: "CC/day", group: "Calling", fmt: "dec1", better: "high", src: "DOD" },
-  { key: "ecAvg", label: "Effective calls / day", short: "EC/day", group: "Calling", fmt: "dec1", better: "high", src: "DOD" },
-  { key: "ecRate", label: "Effective ÷ connected", short: "EC %", group: "Calling", fmt: "pct", better: "high", src: "DOD" },
-  { key: "activeDays", label: "Active days", short: "Days", group: "Calling", fmt: "int", better: "high", src: "DOD" },
-  { key: "days4h", label: "Days with TT ≥ 4h", short: "4h days", group: "Calling", fmt: "int", better: "high", src: "DOD" },
-  { key: "ttTotal", label: "Total talktime", short: "TT total", group: "Calling", fmt: "hm", better: "high", src: "DOD" },
-  { key: "ccTotal", label: "Total connected calls", short: "CC total", group: "Calling", fmt: "int", better: "high", src: "DOD" },
-  { key: "ecTotal", label: "Total effective calls", short: "EC total", group: "Calling", fmt: "int", better: "high", src: "DOD" },
-  // counselor level (report MTD)
-  { key: "uniqueConn", label: "Unique connected (MTD)", short: "Unique CC", group: "Productivity", fmt: "int", better: "high", src: "Counselor Level" },
-  { key: "uniqueEff", label: "Unique effective (MTD)", short: "Unique EC", group: "Productivity", fmt: "int", better: "high", src: "Counselor Level" },
-  { key: "avgCall", label: "Avg duration per call", short: "Avg call", group: "Productivity", fmt: "ms", better: "high", src: "Counselor Level" },
-  { key: "fuConn", label: "Follow-up connected / day", short: "FU conn", group: "Productivity", fmt: "dec1", better: "high", src: "Counselor Level" },
-  { key: "fuTT", label: "Follow-up talktime / day", short: "FU TT", group: "Productivity", fmt: "hm", better: "high", src: "Counselor Level" },
-  { key: "hotPct", label: "Hot % (of unique)", short: "Hot %", group: "Productivity", fmt: "pct", better: "high", src: "Counselor Level" },
-  { key: "warmPct", label: "Warm % (of unique)", short: "Warm %", group: "Productivity", fmt: "pct", better: "high", src: "Counselor Level" },
-  { key: "ndPctCL", label: "Not disposed %", short: "Not disp %", group: "Productivity", fmt: "pct", better: "low", src: "Counselor Level" },
-  { key: "projMarked", label: "Projected walk-ins marked", short: "Proj marked", group: "Productivity", fmt: "int", better: "high", src: "Counselor Level" },
-  // TT analysis
-  { key: "autoCC", label: "Auto connected calls", short: "Auto CC", group: "TT Analysis", fmt: "int", better: "high", src: "TT Analysis" },
-  { key: "autoEC", label: "Auto effective calls (>4 min)", short: "Auto EC", group: "TT Analysis", fmt: "int", better: "high", src: "TT Analysis" },
-  { key: "autoEffPct", label: "Auto effective %", short: "Auto eff %", group: "TT Analysis", fmt: "pct", better: "high", src: "TT Analysis" },
-  { key: "autoAvgSec", label: "Avg talktime per auto call", short: "Auto avg", group: "TT Analysis", fmt: "ms", better: "high", src: "TT Analysis" },
-  { key: "effLeadPct", label: "Effective lead %", short: "Eff lead %", group: "TT Analysis", fmt: "pct", better: "high", src: "TT Analysis" },
-  { key: "longPct", label: "Calls > 15 min %", short: ">15m %", group: "TT Analysis", fmt: "pct", better: "high", src: "TT Analysis" },
-  // follow-ups
-  { key: "fuTotal", label: "Total follow-ups", short: "FU total", group: "Follow-ups", fmt: "int", better: "high", src: "FU Summary" },
-  { key: "fuToday", label: "Follow-ups due today", short: "FU today", group: "Follow-ups", fmt: "int", better: "high", src: "FU Summary" },
-  { key: "fuOverdue", label: "Overdue follow-ups", short: "Overdue", group: "Follow-ups", fmt: "int", better: "low", src: "FU Summary" },
-  { key: "fuOverduePct", label: "Overdue %", short: "Overdue %", group: "Follow-ups", fmt: "pct", better: "low", src: "FU Summary" },
-  { key: "fuUpcoming", label: "Upcoming follow-ups", short: "Upcoming", group: "Follow-ups", fmt: "int", better: "high", src: "FU Summary" },
-  // NSAT
-  { key: "nsatTotal", label: "NSAT leads", short: "Leads", group: "NSAT", fmt: "int", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatHWPct", label: "Hot + warm %", short: "H+W %", group: "NSAT", fmt: "pct", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatNDPct", label: "Not disposed %", short: "ND %", group: "NSAT", fmt: "pct", better: "low", src: "NSAT Lead Summary" },
-  { key: "nsatProj", label: "Projected walk-ins", short: "Proj WI", group: "NSAT", fmt: "int", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatActual", label: "Actual walk-ins", short: "Actual WI", group: "NSAT", fmt: "int", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatWIConv", label: "Walk-in conversion (actual ÷ projected)", short: "WI conv %", group: "NSAT", fmt: "pct", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatFuSet", label: "Follow-ups set", short: "FU set", group: "NSAT", fmt: "int", better: "high", src: "NSAT Lead Summary" },
-  { key: "nsatConverted", label: "Converted", short: "Converted", group: "NSAT", fmt: "int", better: "high", src: "NSAT Lead Summary" },
-  // city
-  { key: "cityFills", label: "City form fills", short: "Fills", group: "City", fmt: "int", better: "high", src: "City DOD Summary" },
-  { key: "cityAvg", label: "Form fills / day", short: "Fills/day", group: "City", fmt: "dec1", better: "high", src: "City DOD Summary" }
+  // calling (period, from DB Calls)
+  { key: "ttAvg", label: "Talktime / day", short: "TT/day", group: "Calling", fmt: "hm", better: "high" },
+  { key: "ccAvg", label: "Connected calls / day", short: "CC/day", group: "Calling", fmt: "dec1", better: "high" },
+  { key: "ecAvg", label: "Effective calls / day", short: "EC/day", group: "Calling", fmt: "dec1", better: "high" },
+  { key: "ecRate", label: "Effective ÷ connected", short: "EC %", group: "Calling", fmt: "pct", better: "high" },
+  { key: "activeDays", label: "Active days (TT ≥ 1h)", short: "Days", group: "Calling", fmt: "int", better: "high" },
+  { key: "days4h", label: "Days with TT ≥ 4h", short: "4h days", group: "Calling", fmt: "int", better: "high" },
+  { key: "avgCall", label: "Avg talktime per call", short: "Avg call", group: "Calling", fmt: "ms", better: "high" },
+  { key: "ttTotal", label: "Total talktime", short: "TT total", group: "Calling", fmt: "hm", better: "high" },
+  { key: "ccTotal", label: "Total connected calls", short: "CC total", group: "Calling", fmt: "int", better: "high" },
+  { key: "ecTotal", label: "Total effective calls", short: "EC total", group: "Calling", fmt: "int", better: "high" },
+  // productivity (period, from DB Calls + DB Leads)
+  { key: "ucAvg", label: "Unique connected / day", short: "Uniq CC", group: "Productivity", fmt: "dec1", better: "high" },
+  { key: "ueAvg", label: "Unique effective / day", short: "Uniq EC", group: "Productivity", fmt: "dec1", better: "high" },
+  { key: "fmCCAvg", label: "Follow-up + manual connected / day", short: "FU conn", group: "Productivity", fmt: "dec1", better: "high" },
+  { key: "fmTTAvg", label: "Follow-up + manual talktime / day", short: "FU TT", group: "Productivity", fmt: "hm", better: "high" },
+  { key: "hotPct", label: "Hot % (of unique connected)", short: "Hot %", group: "Productivity", fmt: "pct", better: "high" },
+  { key: "warmPct", label: "Warm % (of unique connected)", short: "Warm %", group: "Productivity", fmt: "pct", better: "high" },
+  { key: "ndPct", label: "Not disposed % (of unique connected)", short: "Not disp %", group: "Productivity", fmt: "pct", better: "low" },
+  { key: "willVisit", label: "Projected walk-ins marked", short: "Proj marked", group: "Productivity", fmt: "int", better: "high" },
+  // auto / campaign calls (period)
+  { key: "autoCC", label: "Auto connected calls", short: "Auto CC", group: "TT Analysis", fmt: "int", better: "high" },
+  { key: "autoShare", label: "Auto share of connected", short: "Auto %", group: "TT Analysis", fmt: "pct", better: "high" },
+  { key: "autoEC", label: "Auto effective calls (≥ 4 min)", short: "Auto EC", group: "TT Analysis", fmt: "int", better: "high" },
+  { key: "autoEffPct", label: "Auto effective %", short: "Auto eff %", group: "TT Analysis", fmt: "pct", better: "high" },
+  { key: "autoAvgSec", label: "Avg talktime per auto call", short: "Auto avg", group: "TT Analysis", fmt: "ms", better: "high" },
+  { key: "effLeadPct", label: "Effective lead % (unique)", short: "Eff lead %", group: "TT Analysis", fmt: "pct", better: "high" },
+  { key: "longPct", label: "Auto calls > 15 min %", short: ">15m %", group: "TT Analysis", fmt: "pct", better: "high" },
+  // follow-ups (latest dump, lead filters)
+  { key: "fuTotal", label: "Total follow-ups", short: "FU total", group: "Follow-ups", fmt: "int", better: "high" },
+  { key: "fuToday", label: "Follow-ups due today", short: "FU today", group: "Follow-ups", fmt: "int", better: "high" },
+  { key: "fuOverdue", label: "Overdue follow-ups", short: "Overdue", group: "Follow-ups", fmt: "int", better: "low" },
+  { key: "fuOverduePct", label: "Overdue %", short: "Overdue %", group: "Follow-ups", fmt: "pct", better: "low" },
+  { key: "fuUpcoming", label: "Upcoming follow-ups", short: "Upcoming", group: "Follow-ups", fmt: "int", better: "high" },
+  // NSAT (latest dump, lead filters)
+  { key: "nsatTotal", label: "NSAT leads", short: "Leads", group: "NSAT", fmt: "int", better: "high" },
+  { key: "nsatHWPct", label: "Hot + warm %", short: "H+W %", group: "NSAT", fmt: "pct", better: "high" },
+  { key: "nsatNDPct", label: "Not disposed %", short: "ND %", group: "NSAT", fmt: "pct", better: "low" },
+  { key: "nsatProj", label: "Projected walk-ins", short: "Proj WI", group: "NSAT", fmt: "int", better: "high" },
+  { key: "nsatActual", label: "Actual walk-ins", short: "Actual WI", group: "NSAT", fmt: "int", better: "high" },
+  { key: "nsatWIConv", label: "Walk-in conversion (actual ÷ projected)", short: "WI conv %", group: "NSAT", fmt: "pct", better: "high" },
+  { key: "nsatFuSet", label: "Follow-ups set", short: "FU set", group: "NSAT", fmt: "int", better: "high" },
+  { key: "nsatConverted", label: "Converted", short: "Converted", group: "NSAT", fmt: "int", better: "high" },
+  // city (period)
+  { key: "cityFills", label: "City form fills", short: "Fills", group: "City", fmt: "int", better: "high" },
+  { key: "cityAvg", label: "Form fills / day", short: "Fills/day", group: "City", fmt: "dec1", better: "high" }
 ];
+const GROUP_SRC = {
+  Calling: "DB Calls (New Dump)", Productivity: "DB Calls + DB Leads (New Dump)", "TT Analysis": "DB Calls (New Dump)",
+  "Follow-ups": "DB FU (FU Summary Calc)", NSAT: "DB NSAT (NSAT Summary Calc)", City: "DB City (City Tracker)"
+};
 const M = Object.fromEntries(METRICS.map((m) => [m.key, m]));
-M.score = { key: "score", label: "Overall score", short: "Score", group: "Score", fmt: "score", better: "high", src: "All tabs" };
-/** metrics that make up the overall score (equal weight, percentile within the team) */
+M.score = { key: "score", label: "Overall score", short: "Score", group: "Score", fmt: "score", better: "high" };
 const SCORE_KEYS = ["ttAvg", "ccAvg", "ecAvg", "ecRate", "autoEffPct", "nsatHWPct", "nsatActual", "fuOverduePct", "cityFills"];
 const fmt = (key, v) => FMT[M[key] ? M[key].fmt : "dec1"](v);
+const sum = (a) => a.reduce((x, y) => x + y, 0);
 
-function computeRows(model, tl, period) {
-  const dates = periodDates(model.dod, period);
-  const dod = model.dod || { tt: {}, cc: {}, ec: {} };
+function leadMatch(x, lf) {
+  for (const [k] of LEAD_DIMS) if (lf[k] && lf[k] !== "All" && x[k] !== lf[k]) return false;
+  return true;
+}
+
+function computeRows(model, tl, period, lf) {
+  lf = lf || {};
+  const dates = periodDates(model, period);
+  const dset = new Set(dates);
+  const nsatBy = {}, fuBy = {};
+  for (const x of model.nsat) if (leadMatch(x, lf)) (nsatBy[x.e] = nsatBy[x.e] || []).push(x);
+  for (const x of model.fu) if (leadMatch(x, lf)) (fuBy[x.e] = fuBy[x.e] || []).push(x);
+
   const rows = [];
   for (const p of Object.values(model.people)) {
     if (tl !== "all" && p.tl !== tl) continue;
-    const r = { email: p.email, name: p.name, tl: p.tl, pod: p.pod, campaigns: p.campaigns, p };
+    const r = { email: p.email, name: p.name, tl: p.tl, pod: p.pod, p };
 
     // calling
-    const tt = dod.tt[p.email], cc = dod.cc[p.email], ec = dod.ec[p.email];
-    if (tt || cc || ec) {
-      let ttT = 0, ccT = 0, ecT = 0, act = 0, d4 = 0;
-      for (const d of dates) {
-        const a = (tt && tt[d]) || 0, b = (cc && cc[d]) || 0, c = (ec && ec[d]) || 0;
-        ttT += a; ccT += b; ecT += c;
-        if (a > 0 || b > 0) act++;
-        if (a >= 240) d4++;
-      }
+    const ds = dates.filter((d) => p.daily[d]);
+    if (ds.length) {
+      const dd = ds.map((d) => p.daily[d]);
+      const tt = sum(dd.map((x) => x.tt)) / 60, cc = sum(dd.map((x) => x.cc)), ec = sum(dd.map((x) => x.ec));
+      const act = dd.filter((x) => x.tt / 60 >= CONFIG.ACTIVE_DAY_MIN).length;
+      const fmCC = sum(dd.map((x) => x.fmCC)), fmTT = sum(dd.map((x) => x.fmTT)) / 60, fmEC = sum(dd.map((x) => x.fmEC));
+      const aCC = cc - fmCC, aEC = ec - fmEC, aTT = tt - fmTT;
+      const ab = [0, 1, 2, 3, 4].map((i) => sum(dd.map((x) => x.ab[i])));
+      const div = act || null;
       Object.assign(r, {
-        ttTotal: ttT, ccTotal: ccT, ecTotal: ecT, activeDays: act, days4h: d4,
-        ttAvg: act ? ttT / act : null, ccAvg: act ? ccT / act : null, ecAvg: act ? ecT / act : null,
-        ecRate: ccT ? (ecT / ccT) * 100 : null
+        ttTotal: tt, ccTotal: cc, ecTotal: ec, activeDays: act, days4h: dd.filter((x) => x.tt / 60 >= 240).length,
+        ttAvg: div && tt / div, ccAvg: div && cc / div, ecAvg: div && ec / div, ecRate: cc ? (ec / cc) * 100 : null,
+        avgCall: cc ? (tt * 60) / cc : null, fmCCAvg: div && fmCC / div, fmTTAvg: div && fmTT / div,
+        autoCC: aCC, autoEC: aEC, autoShare: cc ? (aCC / cc) * 100 : null, autoEffPct: aCC ? (aEC / aCC) * 100 : null,
+        autoAvgSec: aCC ? (aTT * 60) / aCC : null, longPct: aCC ? ((ab[3] + ab[4]) / aCC) * 100 : null,
+        willVisit: sum(dd.map((x) => x.will)), autoBuckets: ab, fmCC, autoTT: aTT
       });
     }
-    // counselor level
-    if (p.cl) {
+    // unique leads
+    const ld = dates.filter((d) => p.leadsDaily[d]).map((d) => p.leadsDaily[d]);
+    if (ld.length) {
+      const uc = sum(ld.map((x) => x.uc)), ue = sum(ld.map((x) => x.ue));
+      const div = r.activeDays || null;
       Object.assign(r, {
-        uniqueConn: clGet(p.cl, "Total Unique"), uniqueEff: clGet(p.cl, "Unique Effective"),
-        avgCall: clGet(p.cl, "Avg duration per call", msToSec), fuConn: clGet(p.cl, "Followup Connected"),
-        fuTT: clGet(p.cl, "Followup Talktime", hmToMin), hotPct: clGet(p.cl, "Hot %"), warmPct: clGet(p.cl, "Warm %"),
-        ndPctCL: clGet(p.cl, "Not Disposed %"), projMarked: clGet(p.cl, "Projected Walk-In marked") || 0
-      });
-      if (r.avgCall === 0) r.avgCall = null;
-    }
-    // TT analysis
-    if (p.tt) {
-      const b = p.tt.buckets || [];
-      Object.assign(r, {
-        autoCC: p.tt.autoCC, autoEC: p.tt.autoEC, autoEffPct: p.tt.autoEffPct, autoAvgSec: p.tt.autoAvgSec,
-        effLeadPct: p.tt.effLeadPct, longPct: b.length >= 5 ? (b[3].p || 0) + (b[4].p || 0) : null
+        ucTotal: uc, ueTotal: ue, ucAvg: div && uc / div, ueAvg: div && ue / div,
+        effLeadPct: uc ? (ue / uc) * 100 : null,
+        hotPct: uc ? (sum(ld.map((x) => x.hot)) / uc) * 100 : null, warmPct: uc ? (sum(ld.map((x) => x.warm)) / uc) * 100 : null,
+        ndPct: uc ? (sum(ld.map((x) => x.notDisposed)) / uc) * 100 : null,
+        leadCats: ["hot", "warm", "cold", "junk", "enrolled", "notDisposed"].reduce((o, k) => ((o[k] = sum(ld.map((x) => x[k]))), o), {})
       });
     }
     // follow-ups
-    if (p.fu) Object.assign(r, { fuTotal: p.fu.total, fuToday: p.fu.today, fuOverdue: p.fu.overdue, fuOverduePct: p.fu.overduePct, fuUpcoming: p.fu.upcoming });
+    const fl = fuBy[p.email];
+    if (fl) {
+      const by = (b, hot) => sum(fl.filter((x) => x.bucket === b && (hot == null || x.hot === hot)).map((x) => x.n));
+      const f = { today: by("today"), overdue: by("overdue"), upcoming: by("upcoming"), todayHot: by("today", true), odHot: by("overdue", true), upHot: by("upcoming", true) };
+      f.total = f.today + f.overdue + f.upcoming;
+      r.fu = f;
+      Object.assign(r, { fuTotal: f.total, fuToday: f.today, fuOverdue: f.overdue, fuUpcoming: f.upcoming, fuOverduePct: f.total ? (f.overdue / f.total) * 100 : null });
+    }
     // NSAT
-    if (p.nsat) {
-      const n = p.nsat;
+    const nl = nsatBy[p.email];
+    if (nl) {
+      const n = { total: 0, hot: 0, warm: 0, cold: 0, junk: 0, enrolled: 0, notDisposed: 0, support: 0, closed: 0, proj: 0, actual: 0, fuSet: 0, conv: 0 };
+      for (const x of nl) { n.total += x.leads; n[x.cat] += x.leads; n.proj += x.proj; n.actual += x.actual; n.fuSet += x.fuSet; n.conv += x.conv; }
+      r.nsat = n;
       Object.assign(r, {
-        nsatTotal: n.total, nsatHWPct: n.hwPct, nsatNDPct: n.ndPct, nsatProj: n.projWI, nsatActual: n.actualWI,
-        nsatWIConv: n.projWI ? (n.actualWI / n.projWI) * 100 : null, nsatFuSet: n.fuSet, nsatConverted: n.converted
+        nsatTotal: n.total, nsatHWPct: n.total ? ((n.hot + n.warm) / n.total) * 100 : null, nsatNDPct: n.total ? (n.notDisposed / n.total) * 100 : null,
+        nsatProj: n.proj, nsatActual: n.actual, nsatWIConv: n.proj ? (n.actual / n.proj) * 100 : null, nsatFuSet: n.fuSet, nsatConverted: n.conv
       });
     }
     // city
-    if (p.city) {
-      const cd = Object.keys(p.city.daily).filter((d) => !dates.length || dates.includes(d));
-      const tot = cd.reduce((s, d) => s + (p.city.daily[d] || 0), 0);
-      r.cityFills = dates.length ? tot : p.city.total;
-      r.cityAvg = dates.length ? tot / dates.length : p.city.avg;
+    const cd = Object.keys(p.cityDaily);
+    if (cd.length) {
+      const inP = dates.length ? cd.filter((d) => dset.has(d)) : cd;
+      r.cityFills = sum(inP.map((d) => p.cityDaily[d]));
+      r.cityAvg = dates.length ? r.cityFills / dates.length : null;
     }
+    if (r.ttTotal == null && r.nsat == null && r.fu == null && r.cityFills == null && r.ucTotal == null) continue;
     rows.push(r);
   }
 
   // percentile per metric, then overall score
   for (const m of METRICS) {
     const vals = rows.filter((r) => r[m.key] != null).map((r) => r[m.key]);
-    if (vals.length < 2) { rows.forEach((r) => { if (r[m.key] != null) (r.pct = r.pct || {})[m.key] = 50; }); continue; }
     for (const r of rows) {
       if (r[m.key] == null) continue;
+      if (vals.length < 2) { (r.pct = r.pct || {})[m.key] = 50; continue; }
       const v = r[m.key];
       const below = vals.filter((x) => (m.better === "low" ? x > v : x < v)).length;
       const equal = vals.filter((x) => x === v).length - 1;
@@ -894,18 +766,16 @@ function computeRows(model, tl, period) {
   }
   for (const r of rows) {
     const ps = SCORE_KEYS.map((k) => r.pct && r.pct[k]).filter((x) => x != null);
-    r.score = ps.length >= 3 ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
+    r.score = ps.length >= 3 ? sum(ps) / ps.length : null;
   }
   return { rows, dates };
 }
 
 function teamAvg(rows, key) {
   const v = rows.map((r) => r[key]).filter((x) => x != null);
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  return v.length ? sum(v) / v.length : null;
 }
-function teamSum(rows, key) {
-  return rows.reduce((s, r) => s + (r[key] || 0), 0);
-}
+function teamSum(rows, key) { return rows.reduce((s, r) => s + (r[key] || 0), 0); }
 function rankBy(rows, key) {
   const better = M[key] ? M[key].better : "high";
   const list = rows.filter((r) => r[key] != null).slice()
@@ -922,7 +792,7 @@ function rankBy(rows, key) {
 const C = { s1: "#338ced", s2: "#e76624", s3: "#00a888", s4: "#d28e05", gray: "#7c869c", avg: "#c3cad8", grid: "rgba(255,255,255,0.06)", text: "#9aa4b8" };
 const SEQ = ["#b6d5f8", "#84b9f3", "#519ced", "#2370cd", "#1757ac"];
 
-const S = { model: null, raw: {}, status: {}, tl: "all", period: "mtd", page: "overview", sel: null, cmpA: null, cmpB: "__team", lbKey: "score", lbSearch: "", dodKey: "tt", cmpMetric: "ttAvg", charts: {} };
+const S = { model: null, status: {}, tl: "all", period: "mtd", page: "overview", sel: null, cmpA: null, cmpB: "__team", lbKey: "score", lbSearch: "", dodKey: "tt", cmpMetric: "ttAvg", lf: {}, nsDim: "slab", fuDim: "slab", charts: {} };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -931,7 +801,7 @@ function initials(n) { return String(n).split(" ").filter(Boolean).slice(0, 2).m
 function hue(seed) { let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
 function avatar(r, cls) { const h = hue(r.email); return `<div class="avatar ${cls || ""}" style="background:linear-gradient(135deg,hsl(${h} 62% 52%),hsl(${(h + 40) % 360} 62% 40%))">${esc(initials(r.name))}</div>`; }
 function personCell(r, sub) { return `<div class="person">${avatar(r)}<div><div class="p-name">${esc(r.name)}</div><div class="p-sub">${esc(sub != null ? sub : r.email.startsWith("name:") ? "" : r.email)}</div></div></div>`; }
-function tlName(k) { return (S.model && S.model.tlNames[k]) || (k ? k[0].toUpperCase() + k.slice(1) : "–"); }
+function tlName(k) { return (S.model && S.model.tlNames[k]) || (k ? nameFromEmail(k) : "–"); }
 function niceDate(iso) { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); }
 function rankBadge(n) { return n ? `<span class="rank-badge ${n <= 3 ? "r" + n : ""}">${n}</span>` : `<span class="rank-badge">–</span>`; }
 
@@ -1008,71 +878,121 @@ function lineDs(label, data, color, extra) {
   return Object.assign({ label, data, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, cubicInterpolationMode: "monotone", spanGaps: true }, extra || {});
 }
 
+
 /* ---------------- data access for current filters ---------------- */
-function current() { return computeRows(S.model, S.tl, S.period); }
+function current() { return computeRows(S.model, S.tl, S.period, S.lf); }
 function periodLabel() {
   const o = $("periodFilter").selectedOptions[0];
-  const { dates } = current();
+  const dates = periodDates(S.model, S.period);
   return dates.length ? `${o.textContent}: ${niceDate(dates[0])}${dates.length > 1 ? " – " + niceDate(dates[dates.length - 1]) : ""}` : o.textContent;
 }
+function scopeLabel() { return S.tl === "all" ? "All team leads" : "TL " + tlName(S.tl); }
+/** team series per day from DB Calls: key tt (minutes) | cc | ec */
+function dayVal(p, d, key) { const x = p.daily[d]; if (!x) return 0; return key === "tt" ? x.tt / 60 : x[key]; }
 function teamDaily(rows, key, dates, mode) {
-  const dod = S.model.dod; if (!dod) return [];
   return dates.map((d) => {
-    const vals = rows.map((r) => (dod[key][r.email] || {})[d] || 0);
-    if (mode === "avgActive") { const a = vals.filter((v) => v > 0); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
-    return vals.reduce((x, y) => x + y, 0);
+    const vals = rows.map((r) => dayVal(r.p, d, key));
+    if (mode === "avgActive") {
+      const a = rows.filter((r) => dayVal(r.p, d, "tt") >= CONFIG.ACTIVE_DAY_MIN).map((r) => dayVal(r.p, d, key));
+      return a.length ? sum(a) / a.length : null;
+    }
+    return sum(vals);
   });
+}
+const legendTop = () => Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" });
+const legendStart = () => Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "start" });
+const tip = (fn) => Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: fn } });
+function hBarScales(stacked, pctAxis, max) {
+  return {
+    x: Object.assign({ stacked: !!stacked, grid: { color: C.grid }, ticks: { color: C.text, callback: pctAxis ? (v) => v + "%" : undefined }, beginAtZero: true, border: { display: false } }, max ? { max } : {}),
+    y: { stacked: !!stacked, grid: { display: false }, ticks: { color: C.text } }
+  };
+}
+function filterBar(id) {
+  const o = S.model.options;
+  return `<div class="card" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px" id="${id}">
+    ${LEAD_DIMS.map(([k, l]) => `<div class="field"><label>${l}</label>${selectHtml("lf_" + id + "_" + k, [["All", "All"]].concat((o[k] || []).map((v) => [v, v])), S.lf[k] || "All")}</div>`).join("")}
+    ${LEAD_DIMS.some(([k]) => S.lf[k] && S.lf[k] !== "All") ? `<button class="btn-icon" style="width:auto;padding:0 12px;font-size:12.5px;font-weight:600" id="lfReset_${id}">Clear filters</button>` : ""}
+    <div class="muted small" style="margin-left:auto">These filters apply to NSAT and follow-up numbers everywhere</div>
+  </div>`;
+}
+function bindFilterBar(id) {
+  LEAD_DIMS.forEach(([k]) => { const el = $("lf_" + id + "_" + k); if (el) el.onchange = (e) => { S.lf[k] = e.target.value; show(S.page); }; });
+  const r = $("lfReset_" + id); if (r) r.onclick = () => { S.lf = {}; show(S.page); };
+}
+function lfLabel() {
+  const a = LEAD_DIMS.filter(([k]) => S.lf[k] && S.lf[k] !== "All").map(([k, l]) => `${l}: ${S.lf[k]}`);
+  return a.length ? " · " + a.join(", ") : "";
 }
 
 /* =====================================================================
    PAGES
    ===================================================================== */
 const PAGES = {
-  overview: { title: "Overview", sub: () => `${tlName(S.tl === "all" ? "" : S.tl) === "–" ? "All team leads" : "TL: " + tlName(S.tl)} · ${periodLabel()}` },
+  overview: { title: "Overview", sub: () => `${scopeLabel()} · ${periodLabel()}${lfLabel()}` },
   leaderboard: { title: "Leaderboard", sub: () => `Ranked within ${S.tl === "all" ? "all team leads" : "TL " + tlName(S.tl)} · ${periodLabel()}` },
   counselor: { title: "Counselor 1:1", sub: () => `Basic details, team comparison and trends · ${periodLabel()}` },
   compare: { title: "Compare", sub: () => `Every metric side by side · ${periodLabel()}` },
-  calling: { title: "DOD Talktime · Connected · Effective", sub: () => `Source: DOD TT-CC-EC · ${periodLabel()}` },
-  ttanalysis: { title: "TT Analysis", sub: () => "Auto-dial talktime distribution · Source: TT Analysis" },
-  followups: { title: "Follow-ups", sub: () => (S.model.info.fu || "Source: FU Summary").replace(/\s*\|.*$/, "") + " · Source: FU Summary" },
-  nsat: { title: "NSAT Leads", sub: () => (S.model.info.nsat || "Source: NSAT Lead Summary").replace(/\s*\|.*$/, "") + " · Source: NSAT Lead Summary" },
-  city: { title: "City Form Fills", sub: () => `Source: City DOD Summary · ${periodLabel()}` }
+  calling: { title: "DOD Talktime · Connected · Effective", sub: () => `${scopeLabel()} · ${periodLabel()}` },
+  ttanalysis: { title: "TT Analysis", sub: () => `Auto-dial talktime distribution · ${scopeLabel()} · ${periodLabel()}` },
+  followups: { title: "Follow-ups", sub: () => `${scopeLabel()} · Dump date ${S.model.fuDump ? niceDate(S.model.fuDump) : "–"}${lfLabel()}` },
+  nsat: { title: "NSAT Leads", sub: () => `${scopeLabel()} · Dump date ${S.model.nsatDump ? niceDate(S.model.nsatDump) : "–"}${lfLabel()}` },
+  city: { title: "City Form Fills", sub: () => `${scopeLabel()} · ${periodLabel()}` }
 };
 
 /* ---------------- Overview ---------------- */
 function renderOverview() {
   const { rows, dates } = current();
-  const n = rows.length;
+  const T = CONFIG.TARGET;
   const on = (k, t) => rows.filter((r) => r[k] != null && r[k] >= t).length;
   const fuT = teamSum(rows, "fuTotal"), fuO = teamSum(rows, "fuOverdue");
-  const nT = teamSum(rows, "nsatTotal"), nHW = rows.reduce((s, r) => s + (r.p.nsat ? r.p.nsat.hot + r.p.nsat.warm : 0), 0);
+  const nT = teamSum(rows, "nsatTotal"), nHW = rows.reduce((s, r) => s + (r.nsat ? r.nsat.hot + r.nsat.warm : 0), 0);
   const pj = teamSum(rows, "nsatProj"), ac = teamSum(rows, "nsatActual");
   const ccT = teamSum(rows, "ccTotal"), ecT = teamSum(rows, "ecTotal");
   const fills = teamSum(rows, "cityFills");
-  const T = CONFIG.TARGET;
+  const tls = Array.from(new Set(rows.map((r) => r.tl).filter(Boolean)));
 
   const ranked = rankBy(rows, "score").filter((r) => r.score != null);
   const top = ranked.slice(0, 3);
   const podium = [top[1], top[0], top[2]].map((r, i) => !r ? "<div></div>" :
-    `<div class="pod ${["p2", "p1", "p3"][i]}" data-open="${esc(r.email)}"><div class="medal">${r._rank}</div>${avatar(r)}<div class="nm">${esc(r.name)}</div><div class="vl">${FMT.score(r.score)}</div><div class="lb">overall score</div></div>`).join("");
-
+    `<div class="pod ${["p2", "p1", "p3"][i]}" data-open="${esc(r.email)}"><div class="medal">${r._rank}</div>${avatar(r)}<div class="nm">${esc(r.name)}</div><div class="vl">${FMT.score(r.score)}</div><div class="lb">${esc(tlName(r.tl))}</div></div>`).join("");
   const mini = (key, title) => {
     const list = rankBy(rows, key).filter((r) => r[key] != null).slice(0, 5);
     return card(title, M[key].label, `<div class="mini-list">${list.map((r) => `<div class="mini-row" data-open="${esc(r.email)}"><span class="r">${r._rank}</span>${personCell(r, tlName(r.tl))}<span class="v ${tone(key, r[key])}">${fmt(key, r[key])}</span></div>`).join("") || '<div class="empty">No data</div>'}</div>`);
   };
 
+  // TL comparison
+  let tlTable = "";
+  if (tls.length > 1) {
+    const cols = [["ttAvg", "avg"], ["ccAvg", "avg"], ["ecAvg", "avg"], ["ecRate", "avg"], ["nsatHWPct", "w"], ["fuOverduePct", "w"], ["nsatActual", "sum"], ["nsatConverted", "sum"], ["cityFills", "sum"]];
+    const agg = (rs, k, how) => {
+      if (how === "sum") return teamSum(rs, k);
+      if (k === "nsatHWPct") { const t = teamSum(rs, "nsatTotal"); return t ? (rs.reduce((s, r) => s + (r.nsat ? r.nsat.hot + r.nsat.warm : 0), 0) / t) * 100 : null; }
+      if (k === "fuOverduePct") { const t = teamSum(rs, "fuTotal"); return t ? (teamSum(rs, "fuOverdue") / t) * 100 : null; }
+      return teamAvg(rs, k);
+    };
+    const data = tls.map((t) => { const rs = rows.filter((r) => r.tl === t); return { t, n: rs.length, v: cols.map(([k, h]) => agg(rs, k, h)), score: teamAvg(rs, "score") }; }).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const best = cols.map(([k], i) => { const vs = data.map((d) => d.v[i]).filter((v) => v != null); return vs.length ? (M[k].better === "low" ? Math.min(...vs) : Math.max(...vs)) : null; });
+    tlTable = `<div class="section">${sectionHead("Team lead comparison", "Averages per counselor; walk-ins, conversions and fills are totals · ✓ = best TL on that metric")}
+      <div class="card" style="padding:6px"><div class="table-wrap"><table class="data">
+        <thead><tr><th>Team lead</th><th class="num">Counselors</th><th class="num">Avg score</th>${cols.map(([k]) => `<th class="num">${esc(M[k].short)}</th>`).join("")}</tr></thead>
+        <tbody>${data.map((d) => `<tr class="click" data-tl="${esc(d.t)}"><td><div class="person">${avatar({ email: d.t, name: tlName(d.t) })}<div><div class="p-name">${esc(tlName(d.t))}</div><div class="p-sub">${esc(d.t)}</div></div></div></td><td class="num">${d.n}</td><td class="num"><b>${FMT.score(d.score)}</b></td>${d.v.map((v, i) => `<td class="num ${v != null && v === best[i] ? "win" : ""}">${v != null && v === best[i] ? "✓ " : ""}${fmt(cols[i][0], v)}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table></div></div><p class="note">Row pe click karke us TL ka view kholo.</p></div>`;
+  }
+
+  // alerts
   const alerts = [];
   for (const r of rows) {
-    const items = [];
-    let lvl = "warn";
+    const items = []; let lvl = "warn";
     if (r.ttAvg != null && r.ttAvg < T.ttPerDayMin * 0.85) { items.push(`TT/day <b>${FMT.hm(r.ttAvg)}</b>`); lvl = "bad"; }
     if (r.ecAvg != null && r.ecAvg < T.ecPerDay * 0.85) { items.push(`EC/day <b>${FMT.dec1(r.ecAvg)}</b>`); lvl = "bad"; }
     if (r.ccAvg != null && r.ccAvg < T.ccPerDay * 0.85) items.push(`CC/day <b>${FMT.dec1(r.ccAvg)}</b>`);
     if (r.fuOverduePct != null && r.fuOverduePct > T.fuOverduePct) items.push(`FU overdue <b>${FMT.pct(r.fuOverduePct)}</b>`);
-    if (r.p.city && r.cityFills === 0) items.push(`<b>0</b> form fills`);
+    if (r.cityFills === 0 && r.activeDays) items.push(`<b>0</b> form fills`);
     if (items.length) alerts.push([lvl, r, items.join(" · ")]);
   }
-  alerts.sort((a, b) => (a[0] === b[0] ? 0 : a[0] === "bad" ? -1 : 1));
+  alerts.sort((a, b) => (a[0] === b[0] ? a[1].name.localeCompare(b[1].name) : a[0] === "bad" ? -1 : 1));
+
   $("page-overview").innerHTML = `
     <div class="kpis">
       ${kpi("Talktime / day", FMT.hm(teamAvg(rows, "ttAvg")), `${on("ttAvg", T.ttPerDayMin)} of ${rows.filter((r) => r.ttAvg != null).length} at ${FMT.hm(T.ttPerDayMin)}+`)}
@@ -1082,34 +1002,32 @@ function renderOverview() {
       ${kpi("NSAT hot + warm", nT ? FMT.pct((nHW / nT) * 100) : "–", `${FMT.int(nHW)} of ${FMT.int(nT)} leads`)}
       ${kpi("Walk-ins (NSAT)", `${FMT.int(ac)}<span class="muted" style="font-size:16px"> / ${FMT.int(pj)}</span>`, `actual / projected · ${pj ? FMT.pct((ac / pj) * 100) : "–"}`)}
       ${kpi("City form fills", FMT.int(fills), `${dates.length ? FMT.dec1(fills / dates.length) : "–"} per day`)}
-      ${kpi("Counselors", FMT.int(n), `${Object.keys(S.model.tlNames).length > 1 && S.tl === "all" ? "all TLs" : "TL " + tlName(S.tl === "all" ? rows[0] && rows[0].tl : S.tl)}`)}
+      ${kpi("Counselors", FMT.int(rows.length), tls.length > 1 ? `${tls.length} team leads` : esc(tlName(tls[0])))}
     </div>
-
     <div class="section grid g2">
       ${card("Talktime per day", "Average per active counselor (hours) · dashed line = 4h target", chartBox("ovTT"))}
-      ${card("Connected and effective calls per day", "Team total", chartBox("ovCalls"))}
+      ${card("Connected and effective calls per day", "Total", chartBox("ovCalls"))}
     </div>
-
+    ${tlTable}
     <div class="section">${sectionHead("Top 3 overall", "Overall score = average percentile across 9 key metrics (see Leaderboard)")}<div class="podium">${podium}</div></div>
-
     <div class="section grid g4">
       ${mini("ttAvg", "Top talktime")}
       ${mini("ecAvg", "Top effective calls")}
       ${mini("nsatHWPct", "Best NSAT hot + warm")}
       ${mini("nsatActual", "Most actual walk-ins")}
     </div>
-
     <div class="section">${sectionHead("Needs attention", `${alerts.length} counselor${alerts.length === 1 ? "" : "s"} below target · targets: TT ${FMT.hm(T.ttPerDayMin)}, CC ${T.ccPerDay}, EC ${T.ecPerDay}/day, FU overdue ≤ ${T.fuOverduePct}% (flag at 15% below)`)}
       <div class="card"><div class="alert-list">${alerts.length ? alerts.map(([t, r, msg]) => `<div class="alert ${t === "warn" ? "warn" : ""}" data-open="${esc(r.email)}"><span class="ic">${t === "warn" ? "⚠️" : "⛔"}</span><span class="t"><b>${esc(r.name)}</b> · ${msg}</span><span class="chip">${esc(tlName(r.tl))}</span></div>`).join("") : '<div class="empty">Sab targets pe hain 🎉</div>'}</div></div>
     </div>`;
+  document.querySelectorAll("#page-overview [data-tl]").forEach((el) => (el.onclick = () => { S.tl = el.dataset.tl; $("tlFilter").value = S.tl; show("overview"); }));
 
   const labels = dates.map(niceDate);
   const ttLine = teamDaily(rows, "tt", dates, "avgActive").map((v) => (v == null ? null : +(v / 60).toFixed(2)));
   chart("ovTT", { type: "line", data: { labels, datasets: [lineDs("Avg talktime (h)", ttLine, C.s1, { fill: { target: "origin", above: "rgba(51,140,237,0.10)" } })] },
-    options: baseOpts({ scales: Object.assign(baseOpts().scales, { y: Object.assign(baseOpts().scales.y, { suggestedMax: T.ttPerDayMin / 60 + 0.5 }) }), plugins: Object.assign(baseOpts().plugins, { tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` Avg talktime: ${FMT.hm(c.raw * 60)}` } }) }) }),
+    options: baseOpts({ scales: Object.assign(baseOpts().scales, { y: Object.assign(baseOpts().scales.y, { suggestedMax: T.ttPerDayMin / 60 + 0.5 }) }), plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` Avg talktime: ${FMT.hm(c.raw * 60)}`) }) }),
     plugins: [avgLinePlugin(T.ttPerDayMin / 60, "4h target")] });
   chart("ovCalls", { type: "bar", data: { labels, datasets: [barDs("Connected", teamDaily(rows, "cc", dates), C.s1), barDs("Effective", teamDaily(rows, "ec", dates), C.s2)] },
-    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" }) }) }) });
+    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: legendTop() }) }) });
 }
 
 /* ---------------- Leaderboard ---------------- */
@@ -1125,20 +1043,18 @@ function renderLeaderboard() {
   const avg = teamAvg(rows, key);
   const top = ranked.filter((r) => r[key] != null).slice(0, 3);
   const podium = [top[1], top[0], top[2]].map((r, i) => !r ? "<div></div>" :
-    `<div class="pod ${["p2", "p1", "p3"][i]}" data-open="${esc(r.email)}"><div class="medal">${r._rank}</div>${avatar(r)}<div class="nm">${esc(r.name)}</div><div class="vl">${fmt(key, r[key])}</div><div class="lb">${esc(M[key].short)}</div></div>`).join("");
-
+    `<div class="pod ${["p2", "p1", "p3"][i]}" data-open="${esc(r.email)}"><div class="medal">${r._rank}</div>${avatar(r)}<div class="nm">${esc(r.name)}</div><div class="vl">${fmt(key, r[key])}</div><div class="lb">${esc(M[key].short)} · ${esc(tlName(r.tl))}</div></div>`).join("");
   const opts = [["score", "Overall score"]].concat(METRICS.map((m) => [m.key, `${m.group} · ${m.label}`]));
   const cols = LB_COLS.filter((k) => k !== key);
   const barW = (v) => {
     if (v == null || max === min) return 0;
     return M[key].better === "low" ? ((max - v) / (max - min)) * 100 : ((v - Math.min(min, 0)) / (max - Math.min(min, 0))) * 100;
   };
-
   $("page-leaderboard").innerHTML = `
     <div class="card" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
       <div class="field"><label>Rank by</label>${selectHtml("lbKey", opts, key)}</div>
       <div class="field"><label>Search</label><input type="text" id="lbSearch" placeholder="Counselor name" value="${esc(S.lbSearch)}"></div>
-      <div class="muted small" style="margin-left:auto">Team avg: <b style="color:var(--text)">${fmt(key, avg)}</b> · ${M[key].better === "low" ? "lower is better" : "higher is better"} · Source: ${esc(M[key].src)}</div>
+      <div class="muted small" style="margin-left:auto">Team avg: <b style="color:var(--text)">${fmt(key, avg)}</b> · ${M[key].better === "low" ? "lower is better" : "higher is better"}${M[key].group && GROUP_SRC[M[key].group] ? " · Source: " + esc(GROUP_SRC[M[key].group]) : ""}</div>
     </div>
     <div class="section"><div class="podium">${podium}</div></div>
     <div class="section card" style="padding:6px 6px 2px">
@@ -1147,20 +1063,21 @@ function renderLeaderboard() {
           ${cols.map((k) => `<th class="num sortable" data-sort="${k}" title="${esc(M[k].label)}">${esc(M[k].short)}</th>`).join("")}
           ${key !== "score" ? `<th class="num sortable" data-sort="score">Score</th>` : ""}</tr></thead>
         <tbody>${shown.map((r) => `<tr class="click" data-open="${esc(r.email)}">
-          <td>${rankBadge(r._rank)}</td><td>${personCell(r, tlName(r.tl) + (r.pod ? " · POD " + nameFromEmail(r.pod) : ""))}</td>
+          <td>${rankBadge(r._rank)}</td><td>${personCell(r, tlName(r.tl) + (r.pod && r.pod !== r.tl ? " · POD " + nameFromEmail(r.pod) : ""))}</td>
           <td class="num ${tone(key, r[key])}"><b>${fmt(key, r[key])}</b></td>
           <td style="width:120px"><div class="bar-inline"><span style="width:${barW(r[key])}%"></span></div></td>
           ${cols.map((k) => `<td class="num ${tone(k, r[k])}">${fmt(k, r[k])}</td>`).join("")}
           ${key !== "score" ? `<td class="num">${FMT.score(r.score)}</td>` : ""}</tr>`).join("")}</tbody>
       </table></div>
     </div>
-    <p class="note">Overall score: har counselor ko 9 metrics (${SCORE_KEYS.map((k) => M[k].short).join(", ")}) pe team ke andar percentile milta hai (0 = sabse neeche, 100 = sabse upar), aur score unka average hai. Overdue % mein kam = behtar. Column header pe click karke us metric se rank karo. Row pe click karke 1:1 kholo.</p>`;
+    <p class="note">Overall score: har counselor ko 9 metrics (${SCORE_KEYS.map((k) => M[k].short).join(", ")}) pe ${S.tl === "all" ? "saare TLs ke counselors" : "apni team"} ke andar percentile milta hai (0 = sabse neeche, 100 = sabse upar), aur score unka average hai. Overdue % mein kam = behtar. Column header pe click karke us metric se rank karo. Row pe click karke 1:1 kholo.</p>`;
   $("lbKey").onchange = (e) => { S.lbKey = e.target.value; renderLeaderboard(); };
   $("lbSearch").oninput = (e) => { S.lbSearch = e.target.value; const pos = e.target.selectionStart; renderLeaderboard(); const el = $("lbSearch"); el.focus(); el.setSelectionRange(pos, pos); };
   document.querySelectorAll("#page-leaderboard th[data-sort]").forEach((th) => (th.onclick = () => { S.lbKey = th.dataset.sort; renderLeaderboard(); }));
 }
 
 /* ---------------- Counselor 1:1 ---------------- */
+const BUCKETS = ["≤4m", "4–8m", "8–15m", "15–25m", ">25m"];
 function renderCounselor() {
   const { rows, dates } = current();
   if (!rows.length) { $("page-counselor").innerHTML = '<div class="empty">Is filter mein koi counselor nahi.</div>'; return; }
@@ -1170,41 +1087,50 @@ function renderCounselor() {
   const ranked = rankBy(rows, "score");
   const myRank = (ranked.find((x) => x.email === r.email) || {})._rank;
   const scored = ranked.filter((x) => x.score != null).length;
+  const teamRows = rows.filter((x) => x.tl === r.tl);
 
-  // strengths / focus areas from percentiles
-  const pcts = Object.entries(r.pct || {}).filter(([k]) => M[k] && !["ttTotal", "ccTotal", "ecTotal", "activeDays"].includes(k));
+  const pcts = Object.entries(r.pct || {}).filter(([k]) => M[k] && !["ttTotal", "ccTotal", "ecTotal", "activeDays", "autoCC", "autoEC"].includes(k));
   const strong = pcts.filter(([, v]) => v >= 60).sort((a, b) => b[1] - a[1]).slice(0, 4);
   const weak = pcts.filter(([, v]) => v <= 40).sort((a, b) => a[1] - b[1]).slice(0, 4);
-  const li = ([k]) => { const a = teamAvg(rows, k); return `<li><span>•</span><span><b>${esc(M[k].label)}</b>: ${fmt(k, r[k])} <span class="muted">(team avg ${fmt(k, a)})</span></span></li>`; };
+  const li = ([k]) => `<li><span>•</span><span><b>${esc(M[k].label)}</b>: ${fmt(k, r[k])} <span class="muted">(team avg ${fmt(k, teamAvg(teamRows, k))})</span></span></li>`;
 
   const groups = ["Calling", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
   const tiles = groups.map((g) => {
     const ms = METRICS.filter((m) => m.group === g && r[m.key] != null);
     if (!ms.length) return "";
-    return `<div class="section">${sectionHead(g, ms[0].src + (g === "Calling" || g === "City" ? " · " + periodLabel() : " · as per report"))}
-      <div class="tile-grid">${ms.map((m) => { const a = teamAvg(rows, m.key); return `<div class="tile"><div class="l">${esc(m.label)}</div><div class="v ${tone(m.key, r[m.key])}">${fmt(m.key, r[m.key])}</div><div class="f">Team ${fmt(m.key, a)} ${deltaHtml(m.key, r[m.key], a)}</div></div>`; }).join("")}</div></div>`;
+    return `<div class="section">${sectionHead(g, GROUP_SRC[g] + (["Follow-ups", "NSAT"].includes(g) ? " · latest dump" + lfLabel() : " · " + periodLabel()))}
+      <div class="tile-grid">${ms.map((m) => { const t = teamAvg(teamRows, m.key); const top = rankBy(teamRows.slice(), m.key).find((x) => x[m.key] != null); return `<div class="tile"><div class="l">${esc(m.label)}</div><div class="v ${tone(m.key, r[m.key])}">${fmt(m.key, r[m.key])}</div><div class="f">Team avg ${fmt(m.key, t)} ${deltaHtml(m.key, r[m.key], t)}</div><div class="f">🏆 Top ${fmt(m.key, top ? top[m.key] : null)} ${top ? (top.email === r.email ? "· you" : "· " + esc(top.name.split(" ")[0])) : ""}</div></div>`; }).join("")}</div></div>`;
   }).join("");
 
-  const n = r.p.nsat;
+  const n = r.nsat;
   const funnel = n ? `<div class="funnel">
       <div class="st"><div class="v">${FMT.int(n.total)}</div><div class="l">NSAT leads</div></div>
-      <div class="st"><div class="v">${FMT.int(n.hot + n.warm)}</div><div class="l">Hot + warm</div><div class="c">${FMT.pct(n.hwPct)}</div></div>
-      <div class="st"><div class="v">${FMT.int(n.projWI)}</div><div class="l">Projected walk-in</div><div class="c">${n.total ? FMT.pct((n.projWI / n.total) * 100) : "–"} of leads</div></div>
-      <div class="st"><div class="v">${FMT.int(n.actualWI)}</div><div class="l">Actual walk-in</div><div class="c">${n.projWI ? FMT.pct((n.actualWI / n.projWI) * 100) : "–"} of projected</div></div>
-      <div class="st"><div class="v">${FMT.int(n.converted)}</div><div class="l">Converted</div><div class="c">${n.actualWI ? FMT.pct((n.converted / n.actualWI) * 100) : "–"} of walk-ins</div></div>
+      <div class="st"><div class="v">${FMT.int(n.hot + n.warm)}</div><div class="l">Hot + warm</div><div class="c">${n.total ? FMT.pct(((n.hot + n.warm) / n.total) * 100) : "–"}</div></div>
+      <div class="st"><div class="v">${FMT.int(n.proj)}</div><div class="l">Projected walk-in</div><div class="c">${n.total ? FMT.pct((n.proj / n.total) * 100) : "–"} of leads</div></div>
+      <div class="st"><div class="v">${FMT.int(n.actual)}</div><div class="l">Actual walk-in</div><div class="c">${n.proj ? FMT.pct((n.actual / n.proj) * 100) : "–"} of projected</div></div>
+      <div class="st"><div class="v">${FMT.int(n.conv)}</div><div class="l">Converted</div><div class="c">${n.actual ? FMT.pct((n.conv / n.actual) * 100) : "–"} of walk-ins</div></div>
     </div>` : '<div class="empty">NSAT data nahi mila</div>';
 
-  // Counselor Level detail table
-  let clTable = "";
-  if (r.p.cl) {
-    const ds = Array.from(new Set(Object.values(r.p.cl.m).flatMap((x) => Object.keys(x.daily)))).sort().reverse()
-      .filter((d) => Object.values(r.p.cl.m).some((x) => { const v = String(x.daily[d] || "").trim(); return v && !/^[-–—]$/.test(v) && !/^0(:00)+$/.test(v); }));
-    clTable = `<div class="section">${sectionHead("Day-wise details", "Source: Counselor Level · MTD as per report")}
-      <div class="card" style="padding:6px"><div class="table-wrap" style="max-height:520px"><table class="data">
-        <thead><tr><th>Metric</th><th class="num">MTD</th>${ds.map((d) => `<th class="num">${niceDate(d)}</th>`).join("")}</tr></thead>
-        <tbody>${Object.entries(r.p.cl.m).map(([k, x]) => `<tr><td>${esc(k.length > 46 ? k.slice(0, 44) + "…" : k)}</td><td class="num"><b>${esc(x.mtd || "–")}</b></td>${ds.map((d) => `<td class="num">${esc(x.daily[d] || "–")}</td>`).join("")}</tr>`).join("")}</tbody>
-      </table></div></div></div>`;
-  }
+  // day-wise table from the feeds
+  const allD = Array.from(new Set(Object.keys(r.p.daily).concat(Object.keys(r.p.leadsDaily), Object.keys(r.p.cityDaily)))).filter((d) => !dates.length || dates.includes(d)).sort().reverse();
+  const dv = (d, f) => f(r.p.daily[d] || null, r.p.leadsDaily[d] || null, r.p.cityDaily[d]);
+  const ROWSPEC = [
+    ["Talktime", (x) => (x ? FMT.hm(x.tt / 60) : "–")], ["Connected calls", (x) => (x ? FMT.int(x.cc) : "–")], ["Effective calls", (x) => (x ? FMT.int(x.ec) : "–")],
+    ["Effective %", (x) => (x && x.cc ? FMT.pct((x.ec / x.cc) * 100) : "–")], ["Unique connected", (x, l) => (l ? FMT.int(l.uc) : "–")], ["Unique effective", (x, l) => (l ? FMT.int(l.ue) : "–")],
+    ["FU + manual connected", (x) => (x ? FMT.int(x.fmCC) : "–")], ["FU + manual talktime", (x) => (x ? FMT.hm(x.fmTT / 60) : "–")], ["Avg per call", (x) => (x && x.cc ? FMT.ms(x.tt / x.cc) : "–")],
+    ["Hot", (x, l) => (l ? FMT.int(l.hot) : "–")], ["Warm", (x, l) => (l ? FMT.int(l.warm) : "–")], ["Cold", (x, l) => (l ? FMT.int(l.cold) : "–")],
+    ["Junk / not interested", (x, l) => (l ? FMT.int(l.junk) : "–")], ["Not disposed", (x, l) => (l ? FMT.int(l.notDisposed) : "–")],
+    ["Projected walk-ins marked", (x) => (x ? FMT.int(x.will) : "–")], ["City form fills", (x, l, c) => (c != null ? FMT.int(c) : "–")]
+  ];
+  const tot = { "Talktime": FMT.hm(r.ttTotal), "Connected calls": FMT.int(r.ccTotal), "Effective calls": FMT.int(r.ecTotal), "Effective %": FMT.pct(r.ecRate), "Unique connected": FMT.int(r.ucTotal), "Unique effective": FMT.int(r.ueTotal),
+    "FU + manual connected": FMT.int(r.fmCC), "City form fills": FMT.int(r.cityFills), "Projected walk-ins marked": FMT.int(r.willVisit), "Avg per call": FMT.ms(r.avgCall),
+    "FU + manual talktime": r.fmTTAvg != null ? FMT.hm(r.fmTTAvg * (r.activeDays || 0)) : "–" };
+  if (r.leadCats) { tot.Hot = FMT.int(r.leadCats.hot); tot.Warm = FMT.int(r.leadCats.warm); tot.Cold = FMT.int(r.leadCats.cold); tot["Junk / not interested"] = FMT.int(r.leadCats.junk); tot["Not disposed"] = FMT.int(r.leadCats.notDisposed); }
+  const dayTable = allD.length ? `<div class="section">${sectionHead("Day-wise details", `${periodLabel()} · Total = sum for the period`)}
+      <div class="card" style="padding:6px"><div class="table-wrap" style="max-height:540px"><table class="data">
+        <thead><tr><th>Metric</th><th class="num">Total</th>${allD.map((d) => `<th class="num">${niceDate(d)}</th>`).join("")}</tr></thead>
+        <tbody>${ROWSPEC.map(([l, f]) => `<tr><td>${l}</td><td class="num"><b>${tot[l] || "–"}</b></td>${allD.map((d) => `<td class="num">${dv(d, f)}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table></div></div></div>` : "";
 
   $("page-counselor").innerHTML = `
     <div class="card" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px">
@@ -1216,148 +1142,162 @@ function renderCounselor() {
       ${avatar(r, "lg")}
       <div>
         <h2>${esc(r.name)}</h2>
-        <div class="muted small">${esc(r.email.startsWith("name:") ? "" : r.email)}</div>
+        <div class="muted small">${esc(r.email)}</div>
         <div class="meta">
           <span class="chip accent">TL · ${esc(tlName(r.tl))}</span>
-          ${r.pod ? `<span class="chip">POD · ${esc(nameFromEmail(r.pod))}</span>` : ""}
+          ${r.pod && r.pod !== r.tl ? `<span class="chip">POD · ${esc(nameFromEmail(r.pod))}</span>` : ""}
           ${r.activeDays != null ? `<span class="chip">${r.activeDays} active day${r.activeDays === 1 ? "" : "s"} in period</span>` : ""}
-          ${(r.campaigns || []).map((c) => `<span class="chip">${esc(c)}</span>`).join("")}
+          ${r.ttTotal != null ? `<span class="chip">${FMT.hm(r.ttTotal)} talktime</span>` : ""}
         </div>
       </div>
       <div class="score-wrap"><div class="score-big">${FMT.score(r.score)}</div><div class="muted small">Overall score</div><div style="margin-top:6px">${myRank ? `<span class="chip accent">Rank ${myRank} of ${scored}</span>` : ""}</div></div>
     </div>
-
     <div class="section insights">
-      ${card("💪 Strengths", "Top 40% of the team", strong.length ? `<ul>${strong.map(li).join("")}</ul>` : '<div class="empty">Abhi koi metric top 40% mein nahi</div>')}
-      ${card("🎯 Focus areas", "Bottom 40% of the team", weak.length ? `<ul>${weak.map(li).join("")}</ul>` : '<div class="empty">Koi metric bottom 40% mein nahi 🎉</div>')}
+      ${card("💪 Strengths", `Top 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, strong.length ? `<ul>${strong.map(li).join("")}</ul>` : '<div class="empty">Abhi koi metric top 40% mein nahi</div>')}
+      ${card("🎯 Focus areas", `Bottom 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, weak.length ? `<ul>${weak.map(li).join("")}</ul>` : '<div class="empty">Koi metric bottom 40% mein nahi 🎉</div>')}
     </div>
-
     <div class="section grid g2">
-      ${card("Talktime per day", "Hours · dashed line = team average for the period", chartBox("clTT"))}
+      ${card("Talktime per day", "Hours · dashed line = average for the period", chartBox("clTT"))}
       ${card("Connected and effective calls per day", "Calls", chartBox("clCalls"))}
     </div>
     <div class="section grid g2">
-      ${card("Lead category share", "% of NSAT leads · counselor vs team", chartBox("clLead"))}
-      ${card("Call duration distribution", "% of auto connected calls · counselor vs team", chartBox("clDur"))}
+      ${card("NSAT lead category share", "% of NSAT leads · counselor vs average", chartBox("clLead"))}
+      ${card("Auto call duration mix", "% of auto connected calls · counselor vs average", chartBox("clDur"))}
     </div>
-    <div class="section">${sectionHead("NSAT funnel", "Leads → walk-in → conversion")}${funnel}</div>
+    <div class="section">${sectionHead("NSAT funnel", "Leads → walk-in → conversion" + lfLabel())}${funnel}</div>
     ${tiles}
-    ${clTable}`;
+    ${dayTable}`;
 
   const idx = sorted.findIndex((x) => x.email === r.email);
-  $("clSel").onchange = (e) => { S.sel = e.target.value; location.hash = "counselor"; renderCounselor(); };
+  $("clSel").onchange = (e) => { S.sel = e.target.value; renderCounselor(); };
   $("clPrev").onclick = () => { S.sel = sorted[(idx - 1 + sorted.length) % sorted.length].email; renderCounselor(); };
   $("clNext").onclick = () => { S.sel = sorted[(idx + 1) % sorted.length].email; renderCounselor(); };
-  $("clCmp").onclick = () => { S.cmpA = r.email; go("compare"); };
+  $("clCmp").onclick = () => { S.cmpA = r.email; S.cmpScope = "team"; go("compare"); };
 
-  const dod = S.model.dod || { tt: {}, cc: {}, ec: {} };
   const labels = dates.map(niceDate);
-  const myTT = dates.map((d) => { const v = (dod.tt[r.email] || {})[d]; return v ? +(v / 60).toFixed(2) : null; });
+  const myTT = dates.map((d) => { const v = dayVal(r.p, d, "tt"); return v ? +(v / 60).toFixed(2) : null; });
   const tAvg = r.ttAvg != null ? teamAvg(rows, "ttAvg") / 60 : null;
   chart("clTT", { type: "line", data: { labels, datasets: [lineDs(r.name, myTT, C.s1, { pointRadius: 3, spanGaps: false })] },
-    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${FMT.hm(c.raw * 60)}` } }) }) }),
-    plugins: [avgLinePlugin(tAvg, tAvg != null ? `Team ${FMT.hm(tAvg * 60)}` : "")] });
-  chart("clCalls", { type: "bar", data: { labels, datasets: [
-      barDs("Connected", dates.map((d) => (dod.cc[r.email] || {})[d] || 0), C.s1),
-      barDs("Effective", dates.map((d) => (dod.ec[r.email] || {})[d] || 0), C.s2)] },
-    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" }) }) }) });
-
-  // lead share
-  const cats = [["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["junk", "Junk / NI"], ["notDisposed", "Not disposed"]];
-  const teamN = rows.filter((x) => x.p.nsat);
-  const tTot = teamN.reduce((s, x) => s + x.p.nsat.total, 0);
+    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${FMT.hm(c.raw * 60)}`) }) }),
+    plugins: [avgLinePlugin(tAvg, tAvg != null ? `Avg ${FMT.hm(tAvg * 60)}` : "")] });
+  chart("clCalls", { type: "bar", data: { labels, datasets: [barDs("Connected", dates.map((d) => dayVal(r.p, d, "cc")), C.s1), barDs("Effective", dates.map((d) => dayVal(r.p, d, "ec")), C.s2)] },
+    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: legendTop() }) }) });
+  const cats = [["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["junk", "Junk / NI"], ["enrolled", "Enrolled"], ["notDisposed", "Not disposed"]];
+  const tN = rows.filter((x) => x.nsat), tTot = sum(tN.map((x) => x.nsat.total));
   if (n) chart("clLead", { type: "bar", data: { labels: cats.map((c) => c[1]), datasets: [
       barDs(r.name, cats.map(([k]) => (n.total ? +((n[k] / n.total) * 100).toFixed(1) : 0)), C.s1),
-      barDs("Team", cats.map(([k]) => (tTot ? +((teamN.reduce((s, x) => s + x.p.nsat[k], 0) / tTot) * 100).toFixed(1) : 0)), C.gray)] },
+      barDs("Average", cats.map(([k]) => (tTot ? +((sum(tN.map((x) => x.nsat[k])) / tTot) * 100).toFixed(1) : 0)), C.gray)] },
     options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" }), tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw}%` } }) }),
-      scales: { x: { grid: { color: C.grid }, ticks: { color: C.text, callback: (v) => v + "%" }, beginAtZero: true, border: { display: false } }, y: { grid: { display: false }, ticks: { color: C.text } } } }) });
-  // duration buckets
-  const tt = S.model.raw && S.model.raw.tt;
-  if (r.p.tt && tt && tt.buckets.length) {
-    const tb = tt.buckets.map((b, i) => { const tot = rows.reduce((s, x) => s + (x.p.tt ? x.p.tt.autoCC || 0 : 0), 0); return tot ? +((rows.reduce((s, x) => s + (x.p.tt ? x.p.tt.buckets[i].n : 0), 0) / tot) * 100).toFixed(1) : 0; });
-    chart("clDur", { type: "bar", data: { labels: tt.buckets.map((b) => b.label.replace(/\s*Mins?/gi, "m").replace(/1 Sec - /, "≤")), datasets: [
-        barDs(r.name, r.p.tt.buckets.map((b) => b.p), C.s1), barDs("Team", tb, C.gray)] },
-      options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" }), tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw}%` } }) }),
+      plugins: Object.assign(baseOpts().plugins, { legend: legendTop(), tooltip: tip((c) => ` ${c.dataset.label}: ${c.raw}%`) }), scales: hBarScales(false, true) }) });
+  if (r.autoBuckets && r.autoCC) {
+    const tAuto = sum(rows.map((x) => x.autoCC || 0));
+    const tb = [0, 1, 2, 3, 4].map((i) => (tAuto ? +((sum(rows.map((x) => (x.autoBuckets ? x.autoBuckets[i] : 0))) / tAuto) * 100).toFixed(1) : 0));
+    chart("clDur", { type: "bar", data: { labels: BUCKETS, datasets: [barDs(r.name, r.autoBuckets.map((v) => +((v / r.autoCC) * 100).toFixed(1)), C.s1), barDs("Average", tb, C.gray)] },
+      options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: legendTop(), tooltip: tip((c) => ` ${c.dataset.label}: ${c.raw}%`) }),
         scales: { x: { grid: { display: false }, ticks: { color: C.text } }, y: { grid: { color: C.grid }, ticks: { color: C.text, callback: (v) => v + "%" }, beginAtZero: true, border: { display: false } } } }) });
   }
 }
 
-/* ---------------- Compare ---------------- */
+/* ---------------- Compare: counselor vs team average vs top performer ---------------- */
 function renderCompare() {
   const { rows, dates } = current();
   if (!rows.length) { $("page-compare").innerHTML = '<div class="empty">Is filter mein koi counselor nahi.</div>'; return; }
   const sorted = rows.slice().sort((a, b) => a.name.localeCompare(b.name));
   if (!S.cmpA || !rows.find((r) => r.email === S.cmpA)) S.cmpA = sorted[0].email;
-  if (S.cmpB !== "__team" && !rows.find((r) => r.email === S.cmpB)) S.cmpB = "__team";
   const A = rows.find((r) => r.email === S.cmpA);
-  const team = { email: "__team", name: "Team average", tl: S.tl, pct: {} };
-  METRICS.forEach((m) => { team[m.key] = teamAvg(rows, m.key); });
-  team.score = 50;
-  const B = S.cmpB === "__team" ? team : rows.find((r) => r.email === S.cmpB);
-  const opts = sorted.map((x) => [x.email, x.name + " · " + tlName(x.tl)]);
+  const multiTL = new Set(rows.map((r) => r.tl)).size > 1;
+  if (!S.cmpScope) S.cmpScope = "team";
+  const scopeRows = S.cmpScope === "team" ? rows.filter((r) => r.tl === A.tl) : rows;
+  const scopeName = S.cmpScope === "team" ? `${tlName(A.tl)} team` : "All counselors in view";
+  // percentile of a value within the benchmark group
+  const pctIn = (k, v) => {
+    if (v == null) return null;
+    const vals = scopeRows.map((r) => r[k]).filter((x) => x != null);
+    if (vals.length < 2) return 50;
+    const lowBetter = M[k].better === "low";
+    const below = vals.filter((x) => (lowBetter ? x > v : x < v)).length, eq = vals.filter((x) => x === v).length - 1;
+    return ((below + Math.max(0, eq) / 2) / (vals.length - 1)) * 100;
+  };
+  const scoreIn = (r) => { const ps = SCORE_KEYS.map((k) => pctIn(k, r[k])).filter((x) => x != null); return ps.length >= 3 ? sum(ps) / ps.length : null; };
+  const scored = scopeRows.map((r) => ({ r, s: scoreIn(r) })).filter((x) => x.s != null).sort((a, b) => b.s - a.s);
+  const topOverall = scored.length ? scored[0].r : null;
+  const myScore = scoreIn(A), myRank = scored.findIndex((x) => x.r.email === A.email) + 1;
+  const avg = {}; METRICS.forEach((m) => { avg[m.key] = teamAvg(scopeRows, m.key); });
+  const best = (k) => { const l = rankBy(scopeRows.slice(), k).filter((r) => r[k] != null); return l[0] || null; };
 
-  let winsA = 0, winsB = 0;
+  let wins = 0, tot = 0;
   const groups = ["Calling", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
   const body = groups.map((g) => {
-    const ms = METRICS.filter((m) => m.group === g && (A[m.key] != null || B[m.key] != null));
+    const ms = METRICS.filter((m) => m.group === g && (A[m.key] != null || avg[m.key] != null));
     if (!ms.length) return "";
-    return `<tr><td colspan="5" style="padding-top:14px;color:#c4b5fd;font-weight:600;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase">${g}</td></tr>` + ms.map((m) => {
-      const a = A[m.key], b = B[m.key];
-      let w = 0;
-      if (a != null && b != null && a !== b) w = (m.better === "low" ? a < b : a > b) ? 1 : 2;
-      if (w === 1) winsA++; if (w === 2) winsB++;
-      const d = a != null && b != null && b !== 0 ? ((a - b) / Math.abs(b)) * 100 : null;
-      return `<tr><td>${esc(m.label)}</td><td class="num ${w === 1 ? "win" : ""}">${w === 1 ? "✓ " : ""}${fmt(m.key, a)}</td><td class="num ${w === 2 ? "win" : ""}">${w === 2 ? "✓ " : ""}${fmt(m.key, b)}</td><td class="num muted">${d == null ? "–" : (d > 0 ? "+" : "") + d.toFixed(0) + "%"}</td><td class="muted small">${m.better === "low" ? "lower is better" : ""}</td></tr>`;
+    return `<tr><td colspan="6" style="padding-top:14px;color:#c4b5fd;font-weight:600;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase">${g}</td></tr>` + ms.map((m) => {
+      const a = A[m.key], t = avg[m.key], b = best(m.key);
+      const tv = b ? b[m.key] : null;
+      const lowB = m.better === "low";
+      const beatsAvg = a != null && t != null && (lowB ? a < t : a > t);
+      if (a != null && t != null) { tot++; if (beatsAvg) wins++; }
+      const isTop = b && b.email === A.email;
+      const gap = a != null && tv != null && !isTop ? (tv - a) : null;
+      const rk = (rankBy(scopeRows.slice(), m.key).find((r) => r.email === A.email) || {})._rank;
+      const n = scopeRows.filter((r) => r[m.key] != null).length;
+      return `<tr><td>${esc(m.label)}${lowB ? ' <span class="muted small">(lower is better)</span>' : ""}</td>
+        <td class="num ${a == null || t == null ? "" : beatsAvg ? "c-good" : "c-bad"}"><b>${fmt(m.key, a)}</b> ${a != null && t != null ? (beatsAvg ? "▲" : "▼") : ""}</td>
+        <td class="num">${fmt(m.key, t)}</td>
+        <td class="num">${isTop ? '<span class="win">🏆 ' + fmt(m.key, tv) + "</span>" : fmt(m.key, tv)}<div class="p-sub">${b ? esc(isTop ? "You are #1" : b.name) : ""}</div></td>
+        <td class="num muted">${isTop ? "–" : gap == null ? "–" : (m.fmt === "pct" ? Math.abs(gap).toFixed(1) + " pts" : fmt(m.key, Math.abs(gap)))}</td>
+        <td class="num">${rk ? `#${rk} <span class="muted small">of ${n}</span>` : "–"}</td></tr>`;
     }).join("");
   }).join("");
 
-  const radarKeys = SCORE_KEYS;
+  const side = (who, cls, title, sub, chip) => `<div class="card" style="display:flex;align-items:center;gap:12px">${who}<div style="min-width:0"><div class="muted small" style="text-transform:uppercase;letter-spacing:.08em;font-weight:600;font-size:10.5px">${title}</div><h2 style="font-size:18px;margin-top:2px">${sub}</h2><div style="margin-top:6px">${chip}</div></div></div>`;
   $("page-compare").innerHTML = `
     <div class="card" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
-      <div class="field"><label><span class="legend-dot" style="background:${C.s1}"></span>Counselor A</label>${selectHtml("cmpA", opts, A.email)}</div>
-      <div class="field"><label><span class="legend-dot" style="background:${C.s2}"></span>Counselor B</label>${selectHtml("cmpB", [["__team", "Team average"]].concat(opts), S.cmpB)}</div>
+      <div class="field"><label>Counselor</label>${selectHtml("cmpA", sorted.map((x) => [x.email, x.name + " · " + tlName(x.tl)]), A.email)}</div>
+      <div class="field"><label>Benchmark</label>${selectHtml("cmpScope", [["team", `Own team (${tlName(A.tl)})`]].concat(multiTL || S.tl === "all" ? [["all", "All counselors in view"]] : []), S.cmpScope)}</div>
+      <div class="muted small" style="margin-left:auto">Har metric pe: counselor vs <b style="color:var(--text)">team average</b> vs <b style="color:var(--text)">top performer</b> (us metric ka best counselor)</div>
     </div>
-    <div class="section card vs-head">
-      <div class="side">${avatar(A, "lg")}<div><h2 style="font-size:19px">${esc(A.name)}</h2><div class="muted small">${esc(tlName(A.tl))} · score ${FMT.score(A.score)}</div><div style="margin-top:6px"><span class="chip ${winsA >= winsB ? "good" : ""}">${winsA} metrics better</span></div></div></div>
-      <div class="vs">VS</div>
-      <div class="side right"><div><h2 style="font-size:19px">${esc(B.name)}</h2><div class="muted small">${B.email === "__team" ? rows.length + " counselors" : esc(tlName(B.tl)) + " · score " + FMT.score(B.score)}</div><div style="margin-top:6px"><span class="chip ${winsB > winsA ? "good" : ""}">${winsB} metrics better</span></div></div>${B.email === "__team" ? '<div class="avatar lg" style="background:#2a3350">TM</div>' : avatar(B, "lg")}</div>
+    <div class="section grid g3">
+      ${side(avatar(A, "lg"), "", "Counselor", esc(A.name), `<span class="chip accent">Score ${FMT.score(myScore)}</span> <span class="chip">${myRank ? "Rank " + myRank + " of " + scored.length : ""}</span>`)}
+      ${side('<div class="avatar lg" style="background:#2a3350">AVG</div>', "", "Team average", esc(scopeName), `<span class="chip ${wins >= tot / 2 ? "good" : "bad"}">${wins} of ${tot} metrics above avg</span>`)}
+      ${side(topOverall ? avatar(topOverall, "lg") : "", "", "Top performer (overall score)", topOverall ? esc(topOverall.name) : "–", topOverall ? `<span class="chip warn">🏆 Score ${FMT.score(scored[0].s)}</span>${topOverall.email === A.email ? ' <span class="chip good">This is you</span>' : ""}` : "")}
     </div>
     <div class="section grid g2">
-      ${card("Profile on key metrics", "Team percentile (0–100) · outer edge = best in team", chartBox("cmpRadar", "tall"))}
-      ${card("Talktime per day", "Hours", chartBox("cmpTT", "tall"))}
+      ${card("Profile on key metrics", `Percentile within ${esc(scopeName)} (0–100) · outer edge = best`, chartBox("cmpRadar", "tall"))}
+      ${card("Talktime per day", "Hours · counselor vs team average vs top performer", chartBox("cmpTT", "tall"))}
     </div>
     <div class="section card" style="padding:6px 6px 2px"><div class="table-wrap"><table class="data">
-      <thead><tr><th>Metric</th><th class="num">${esc(A.name)}</th><th class="num">${esc(B.name)}</th><th class="num">A vs B</th><th></th></tr></thead>
+      <thead><tr><th>Metric</th><th class="num">${esc(A.name)}</th><th class="num">Team avg</th><th class="num">Top performer</th><th class="num">Gap to top</th><th class="num">Rank</th></tr></thead>
       <tbody>${body}</tbody></table></div></div>
-    <div class="section">${sectionHead("Whole team on one metric", "Dashed line = team average", `<div class="field">${selectHtml("cmpMetric", METRICS.map((m) => [m.key, m.group + " · " + m.label]), S.cmpMetric)}</div>`)}
+    <p class="note">▲ = team average se behtar, ▼ = kharab (lower-is-better metrics ke liye kam = behtar). Top performer = ${esc(scopeName)} mein us metric pe sabse achha counselor. Overall score yahan isi benchmark group ke andar percentile se nikla hai.</p>
+    <div class="section">${sectionHead("Everyone on one metric", `${esc(scopeName)} · dashed line = team average · blue = ${esc(A.name)}, orange = top performer`, `<div class="field">${selectHtml("cmpMetric", METRICS.map((m) => [m.key, m.group + " · " + m.label]), S.cmpMetric)}</div>`)}
       <div class="card">${chartBox("cmpTeam", "tall")}</div></div>`;
-
   $("cmpA").onchange = (e) => { S.cmpA = e.target.value; renderCompare(); };
-  $("cmpB").onchange = (e) => { S.cmpB = e.target.value; renderCompare(); };
+  $("cmpScope").onchange = (e) => { S.cmpScope = e.target.value; renderCompare(); };
   $("cmpMetric").onchange = (e) => { S.cmpMetric = e.target.value; renderCompare(); };
 
-  const radarB = B.email === "__team" ? radarKeys.map(() => 50) : radarKeys.map((k) => (B.pct && B.pct[k] != null ? +B.pct[k].toFixed(0) : 0));
-  chart("cmpRadar", { type: "radar", data: { labels: radarKeys.map((k) => M[k].short), datasets: [
-      { label: A.name, data: radarKeys.map((k) => (A.pct && A.pct[k] != null ? +A.pct[k].toFixed(0) : 0)), borderColor: C.s1, backgroundColor: "rgba(51,140,237,0.18)", borderWidth: 2, pointRadius: 3, pointBackgroundColor: C.s1 },
-      { label: B.name, data: radarB, borderColor: C.s2, backgroundColor: "rgba(231,102,36,0.12)", borderWidth: 2, pointRadius: 3, pointBackgroundColor: C.s2, borderDash: B.email === "__team" ? [5, 4] : [] }] },
+  const ds = [{ label: A.name, data: SCORE_KEYS.map((k) => +(pctIn(k, A[k]) || 0).toFixed(0)), borderColor: C.s1, backgroundColor: "rgba(51,140,237,0.18)", borderWidth: 2, pointRadius: 3, pointBackgroundColor: C.s1 },
+    { label: "Team average", data: SCORE_KEYS.map((k) => +(pctIn(k, avg[k]) || 0).toFixed(0)), borderColor: C.avg, backgroundColor: "rgba(195,202,216,0.06)", borderWidth: 1.5, borderDash: [5, 4], pointRadius: 2, pointBackgroundColor: C.avg }];
+  if (topOverall && topOverall.email !== A.email) ds.push({ label: "Top: " + topOverall.name, data: SCORE_KEYS.map((k) => +(pctIn(k, topOverall[k]) || 0).toFixed(0)), borderColor: C.s2, backgroundColor: "rgba(231,102,36,0.10)", borderWidth: 2, pointRadius: 3, pointBackgroundColor: C.s2 });
+  chart("cmpRadar", { type: "radar", data: { labels: SCORE_KEYS.map((k) => M[k].short), datasets: ds },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: true, position: "bottom", labels: { color: C.text, boxWidth: 10, boxHeight: 10 } } },
       scales: { r: { min: 0, max: 100, ticks: { display: false, stepSize: 25 }, grid: { color: C.grid }, angleLines: { color: C.grid }, pointLabels: { color: C.text, font: { size: 11 } } } } } });
-  const dod = S.model.dod || { tt: {} };
-  const serie = (x) => dates.map((d) => { const v = (dod.tt[x.email] || {})[d]; return v ? +(v / 60).toFixed(2) : null; });
-  const bSer = B.email === "__team" ? teamDaily(rows, "tt", dates, "avgActive").map((v) => (v == null ? null : +(v / 60).toFixed(2))) : serie(B);
-  chart("cmpTT", { type: "line", data: { labels: dates.map(niceDate), datasets: [lineDs(A.name, serie(A), C.s1, { pointRadius: 3, spanGaps: false }), lineDs(B.name, bSer, C.s2, { pointRadius: 3, spanGaps: B.email === "__team", borderDash: B.email === "__team" ? [5, 4] : [] })] },
-    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "end" }), tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${FMT.hm(c.raw * 60)}` } }) }) }) });
+  const serie = (x) => dates.map((d) => { const v = dayVal(x.p, d, "tt"); return v ? +(v / 60).toFixed(2) : null; });
+  const tl = [lineDs(A.name, serie(A), C.s1, { pointRadius: 3, spanGaps: false }),
+    lineDs("Team average", teamDaily(scopeRows, "tt", dates, "avgActive").map((v) => (v == null ? null : +(v / 60).toFixed(2))), C.avg, { borderDash: [5, 4], borderWidth: 1.5 })];
+  if (topOverall && topOverall.email !== A.email) tl.push(lineDs("Top: " + topOverall.name, serie(topOverall), C.s2, { pointRadius: 3, spanGaps: false }));
+  chart("cmpTT", { type: "line", data: { labels: dates.map(niceDate), datasets: tl },
+    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { legend: legendTop(), tooltip: tip((c) => ` ${c.dataset.label}: ${c.raw == null ? "–" : FMT.hm(c.raw * 60)}`) }) }) });
 
   const k = S.cmpMetric, m = M[k];
-  const list = rankBy(rows, k).filter((r) => r[k] != null);
-  const conv = (v) => (m.fmt === "hm" ? +(v / 60).toFixed(2) : m.fmt === "ms" ? +(v / 60).toFixed(2) : +(+v).toFixed(1));
-  const av = teamAvg(rows, k);
+  const list = rankBy(scopeRows.slice(), k).filter((r) => r[k] != null);
+  const conv = (v) => (m.fmt === "hm" || m.fmt === "ms" ? +(v / 60).toFixed(2) : +(+v).toFixed(1));
+  const av = avg[k];
+  $("cmpTeam").parentElement.style.height = Math.max(340, list.length * 22 + 60) + "px";
   chart("cmpTeam", { type: "bar", data: { labels: list.map((r) => r.name), datasets: [barDs(m.label, list.map((r) => conv(r[k])),
-      list.map((r) => (r.email === A.email ? C.s1 : r.email === B.email ? C.s2 : "rgba(124,134,156,0.55)")))] },
+      list.map((r, i) => (r.email === A.email ? C.s1 : i === 0 ? C.s2 : "rgba(124,134,156,0.55)")))] },
     options: baseOpts({ indexAxis: "y", interaction: { mode: "nearest", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${m.short}: ${fmt(k, list[c.dataIndex][k])}` } }) }),
-      scales: { x: { grid: { color: C.grid }, ticks: { color: C.text }, beginAtZero: true, border: { display: false }, title: { display: m.fmt === "hm" || m.fmt === "ms", text: m.fmt === "hm" ? "hours" : "minutes", color: C.text } }, y: { grid: { display: false }, ticks: { color: C.text } } } }),
+      plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${m.short}: ${fmt(k, list[c.dataIndex][k])} · ${tlName(list[c.dataIndex].tl)}`) }),
+      scales: { x: { grid: { color: C.grid }, ticks: { color: C.text }, beginAtZero: true, border: { display: false }, title: { display: m.fmt === "hm" || m.fmt === "ms", text: m.fmt === "hm" ? "hours" : "minutes", color: C.text } }, y: { grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } } }),
     plugins: [avgLinePlugin(av == null ? null : conv(av), `Avg ${fmt(k, av)}`, true)] });
 }
 
@@ -1365,144 +1305,198 @@ function renderCompare() {
 function renderCalling() {
   const { rows, dates } = current();
   const key = S.dodKey;
-  const dod = S.model.dod;
-  if (!dod) { $("page-calling").innerHTML = '<div class="empty">DOD TT-CC-EC tab load nahi hua.</div>'; return; }
   const lbl = { tt: "Talktime", cc: "Connected calls", ec: "Effective calls" }[key];
   const f = key === "tt" ? FMT.hm : FMT.int;
-  const list = rows.filter((r) => dod[key][r.email]).map((r) => {
-    const vals = dates.map((d) => dod[key][r.email][d] || 0);
-    const tot = vals.reduce((a, b) => a + b, 0), act = vals.filter((v) => v > 0).length;
+  const list = rows.filter((r) => Object.keys(r.p.daily).length).map((r) => {
+    const vals = dates.map((d) => dayVal(r.p, d, key));
+    const tot = sum(vals), act = dates.filter((d) => dayVal(r.p, d, "tt") >= CONFIG.ACTIVE_DAY_MIN).length;
     return { r, vals, tot, avg: act ? tot / act : 0, act };
   }).sort((a, b) => b.avg - a.avg);
   const max = Math.max(1, ...list.flatMap((x) => x.vals));
   const target = key === "tt" ? CONFIG.TARGET.ttPerDayMin : key === "cc" ? CONFIG.TARGET.ccPerDay : CONFIG.TARGET.ecPerDay;
   const shade = (v) => (v <= 0 ? "background:rgba(255,255,255,0.02);color:var(--text-3)" : `background:rgba(51,140,237,${(0.12 + 0.78 * (v / max)).toFixed(2)});color:#fff`);
-  const teamRow = dates.map((d, i) => list.reduce((s, x) => s + x.vals[i], 0));
-
+  const teamRow = dates.map((d, i) => sum(list.map((x) => x.vals[i])));
   $("page-calling").innerHTML = `
     <div class="tabs-inline" id="dodTabs">${[["tt", "Talktime"], ["cc", "Connected"], ["ec", "Effective"]].map(([k, l]) => `<button data-k="${k}" class="${k === key ? "on" : ""}">${l}</button>`).join("")}</div>
-    <div class="section card">${`<h3>${lbl} per day</h3><div class="sub">${key === "tt" ? "Average per active counselor (hours)" : "Team total"} · dashed line = ${key === "tt" ? "per-counselor target" : "target × active counselors"}</div>`}${chartBox("dodTrend")}</div>
+    <div class="section card"><h3>${lbl} per day</h3><div class="sub">${key === "tt" ? "Average per active counselor (hours) · dashed line = 4h target" : "Total · dashed line = target × active counselors"}</div>${chartBox("dodTrend")}</div>
     <div class="section card" style="padding:6px">
       <div class="table-wrap"><table class="data heat">
-        <thead><tr><th>Counselor</th><th class="num">${key === "tt" ? "Avg/day" : "Avg/day"}</th><th class="num">Total</th><th class="num">Days</th>${dates.slice().reverse().map((d) => `<th class="d">${niceDate(d)}</th>`).join("")}</tr></thead>
+        <thead><tr><th>Counselor</th><th class="num">Avg/day</th><th class="num">Total</th><th class="num">Days</th>${dates.slice().reverse().map((d) => `<th class="d">${niceDate(d)}</th>`).join("")}</tr></thead>
         <tbody>${list.map((x) => `<tr class="click" data-open="${esc(x.r.email)}"><td>${personCell(x.r, tlName(x.r.tl))}</td><td class="num ${x.avg >= target ? "c-good" : x.avg < target * 0.85 ? "c-bad" : "c-warn"}"><b>${key === "tt" ? FMT.hm(x.avg) : FMT.dec1(x.avg)}</b></td><td class="num">${f(x.tot)}</td><td class="num">${x.act}</td>${x.vals.slice().reverse().map((v) => `<td class="h" style="${shade(v)}" title="${esc(x.r.name)}: ${f(v)}">${v > 0 ? f(v) : "·"}</td>`).join("")}</tr>`).join("")}</tbody>
-        <tfoot><tr><td>Team total</td><td></td><td class="num">${f(teamRow.reduce((a, b) => a + b, 0))}</td><td></td>${teamRow.slice().reverse().map((v) => `<td class="num" style="text-align:center">${f(v)}</td>`).join("")}</tr></tfoot>
+        <tfoot><tr><td>Total</td><td></td><td class="num">${f(sum(teamRow))}</td><td></td>${teamRow.slice().reverse().map((v) => `<td class="num" style="text-align:center">${f(v)}</td>`).join("")}</tr></tfoot>
       </table></div>
     </div>
-    <p class="note">Colour = value (brighter blue = higher, · = no activity). Avg/day = total ÷ days with activity. Green/amber/red = target ${key === "tt" ? FMT.hm(target) : target}/day (amber within 15%).</p>`;
+    <p class="note">Colour = value (brighter blue = higher, · = no activity). Avg/day = total ÷ active days (talktime ≥ 1h). Green/amber/red = target ${key === "tt" ? FMT.hm(target) : target}/day (amber within 15%). Source: DB Calls.</p>`;
   document.querySelectorAll("#dodTabs button").forEach((b) => (b.onclick = () => { S.dodKey = b.dataset.k; renderCalling(); }));
   const series = key === "tt" ? teamDaily(rows, "tt", dates, "avgActive").map((v) => (v == null ? null : +(v / 60).toFixed(2))) : teamDaily(rows, key, dates);
-  const actCount = dates.map((d) => rows.filter((r) => ((dod.tt[r.email] || {})[d] || 0) > 0 || ((dod.cc[r.email] || {})[d] || 0) > 0).length);
-  const tl = key === "tt" ? CONFIG.TARGET.ttPerDayMin / 60 : null;
+  const actCount = dates.map((d) => rows.filter((r) => dayVal(r.p, d, "tt") >= CONFIG.ACTIVE_DAY_MIN).length);
   chart("dodTrend", { type: key === "tt" ? "line" : "bar", data: { labels: dates.map(niceDate), datasets: [
       key === "tt" ? lineDs("Avg talktime (h)", series, C.s1, { pointRadius: 3, fill: { target: "origin", above: "rgba(51,140,237,0.10)" } }) : barDs(lbl, series, key === "cc" ? C.s1 : C.s2)].concat(
-      key === "tt" ? [] : [lineDs("Target", actCount.map((c) => (c ? c * target : null)), C.avg, { borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, type: "line", tension: 0 })]) },
-    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${key === "tt" ? FMT.hm(c.raw * 60) : FMT.int(c.raw)}` } }) }) }),
-    plugins: tl ? [avgLinePlugin(tl, "4h target")] : [] });
+      key === "tt" ? [] : [lineDs("Target", actCount.map((c) => (c ? c * target : null)), C.avg, { borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, type: "line", cubicInterpolationMode: "default", tension: 0 })]) },
+    options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${c.dataset.label}: ${key === "tt" ? FMT.hm(c.raw * 60) : FMT.int(c.raw)}`) }) }),
+    plugins: key === "tt" ? [avgLinePlugin(CONFIG.TARGET.ttPerDayMin / 60, "4h target")] : [] });
 }
 
 /* ---------------- TT Analysis ---------------- */
 function renderTT() {
   const { rows } = current();
-  const tt = S.model.raw.tt;
-  if (!tt) { $("page-ttanalysis").innerHTML = '<div class="empty">TT Analysis tab load nahi hua.</div>'; return; }
-  const list = rows.filter((r) => r.p.tt).sort((a, b) => (b.autoEffPct || 0) - (a.autoEffPct || 0));
-  const sum = (k) => list.reduce((s, r) => s + (r.p.tt[k] || 0), 0);
-  const aCC = sum("autoCC"), aEC = sum("autoEC"), mCC = sum("manualCC"), aTT = sum("autoTTmin"), aL = sum("autoLeads"), eL = sum("effLeads");
+  const list = rows.filter((r) => r.autoCC != null && r.ccTotal).sort((a, b) => (b.autoEffPct || 0) - (a.autoEffPct || 0));
+  if (!list.length) { $("page-ttanalysis").innerHTML = '<div class="empty">Is period mein calls ka data nahi.</div>'; return; }
+  const aCC = teamSum(list, "autoCC"), aEC = teamSum(list, "autoEC"), mCC = teamSum(list, "fmCC"), aTT = teamSum(list, "autoTT"), uc = teamSum(list, "ucTotal"), ue = teamSum(list, "ueTotal");
   $("page-ttanalysis").innerHTML = `
     <div class="kpis">
       ${kpi("Auto connected", FMT.int(aCC), `${aCC + mCC ? FMT.pct((aCC / (aCC + mCC)) * 100) : "–"} of all connected`)}
-      ${kpi("Auto effective (>4 min)", FMT.int(aEC), `${aCC ? FMT.pct((aEC / aCC) * 100) : "–"} of auto connected`)}
+      ${kpi("Auto effective (≥4 min)", FMT.int(aEC), `${aCC ? FMT.pct((aEC / aCC) * 100) : "–"} of auto connected`)}
       ${kpi("Follow-up + manual", FMT.int(mCC), "connected calls")}
       ${kpi("Auto talktime", FMT.hm(aTT), `avg ${aCC ? FMT.ms((aTT * 60) / aCC) : "–"} per call`)}
-      ${kpi("Effective leads", FMT.int(eL), `${aL ? FMT.pct((eL / aL) * 100) : "–"} of ${FMT.int(aL)} unique leads`)}
+      ${kpi("Effective leads", FMT.int(ue), `${uc ? FMT.pct((ue / uc) * 100) : "–"} of ${FMT.int(uc)} unique connected`)}
     </div>
-    <div class="section card"><h3>Call duration mix per counselor</h3><div class="sub">% of auto connected calls in each duration band · lighter = shorter calls</div>${chartBox("ttMix", "tall")}</div>
+    <div class="section card"><h3>Auto call duration mix per counselor</h3><div class="sub">% of auto connected calls in each duration band · lighter = shorter calls</div><div class="chart-box" style="height:${Math.max(340, list.length * 22 + 70)}px"><canvas id="ttMix"></canvas></div></div>
     <div class="section card" style="padding:6px"><div class="table-wrap"><table class="data">
-      <thead><tr><th>Counselor</th><th class="num">Auto CC</th><th class="num">Auto %</th><th class="num">Auto EC</th><th class="num">Eff %</th><th class="num">Manual CC</th><th class="num">Auto TT</th><th class="num">Avg/call</th>${tt.buckets.map((b) => `<th class="num">${esc(b.label)}</th>`).join("")}<th class="num">Eff leads</th><th class="num">Eff lead %</th></tr></thead>
-      <tbody>${list.map((r) => { const t = r.p.tt; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num">${FMT.int(t.autoCC)}</td><td class="num">${FMT.pct(t.autoConnPct)}</td><td class="num">${FMT.int(t.autoEC)}</td><td class="num"><b>${FMT.pct(t.autoEffPct)}</b></td><td class="num">${FMT.int(t.manualCC)}</td><td class="num">${FMT.hm(t.autoTTmin)}</td><td class="num">${FMT.ms(t.autoAvgSec)}</td>${t.buckets.map((b) => `<td class="num">${FMT.int(b.n)} <span class="muted small">${b.p ? b.p.toFixed(0) + "%" : ""}</span></td>`).join("")}<td class="num">${FMT.int(t.effLeads)}</td><td class="num"><b>${FMT.pct(t.effLeadPct)}</b></td></tr>`; }).join("")}</tbody>
-    </table></div></div>`;
-  chart("ttMix", { type: "bar", data: { labels: list.map((r) => r.name), datasets: tt.buckets.map((b, i) => barDs(b.label, list.map((r) => r.p.tt.buckets[i].p), SEQ[i % SEQ.length], { borderRadius: 0, borderWidth: { right: 2 }, borderColor: "#131a2a", maxBarThickness: 20 })) },
+      <thead><tr><th>Counselor</th><th class="num">Auto CC</th><th class="num">Auto %</th><th class="num">Auto EC</th><th class="num">Eff %</th><th class="num">FU+manual CC</th><th class="num">Auto TT</th><th class="num">Avg/call</th>${BUCKETS.map((b) => `<th class="num">${b}</th>`).join("")}<th class="num">Eff lead %</th></tr></thead>
+      <tbody>${list.map((r) => `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num">${FMT.int(r.autoCC)}</td><td class="num">${FMT.pct(r.autoShare)}</td><td class="num">${FMT.int(r.autoEC)}</td><td class="num"><b>${FMT.pct(r.autoEffPct)}</b></td><td class="num">${FMT.int(r.fmCC)}</td><td class="num">${FMT.hm(r.autoTT)}</td><td class="num">${FMT.ms(r.autoAvgSec)}</td>${r.autoBuckets.map((n) => `<td class="num">${FMT.int(n)} <span class="muted small">${r.autoCC ? ((n / r.autoCC) * 100).toFixed(0) + "%" : ""}</span></td>`).join("")}<td class="num"><b>${FMT.pct(r.effLeadPct)}</b></td></tr>`).join("")}</tbody>
+    </table></div></div>
+    <p class="note">Auto = all connected calls except follow-up and manual calls (same as the report's TT Analysis). Effective = talktime ≥ 4 min. Source: DB Calls + DB Leads.</p>`;
+  chart("ttMix", { type: "bar", data: { labels: list.map((r) => r.name), datasets: BUCKETS.map((b, i) => barDs(b, list.map((r) => (r.autoCC ? +((r.autoBuckets[i] / r.autoCC) * 100).toFixed(1) : 0)), SEQ[i], { borderRadius: 0, borderWidth: { right: 2 }, borderColor: "#131a2a", maxBarThickness: 18 })) },
     options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "start" }), tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw.toFixed(1)}%` } }) }),
-      scales: { x: { stacked: true, max: 100, grid: { color: C.grid }, ticks: { color: C.text, callback: (v) => v + "%" }, border: { display: false } }, y: { stacked: true, grid: { display: false }, ticks: { color: C.text } } } }) });
+      plugins: Object.assign(baseOpts().plugins, { legend: legendStart(), tooltip: tip((c) => ` ${c.dataset.label}: ${c.raw.toFixed(1)}%`) }),
+      scales: Object.assign(hBarScales(true, true, 100), { y: { stacked: true, grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } }) }) });
+}
+
+/* ---------------- breakdown helper (NSAT / FU by lead dimension) ---------------- */
+function breakdownRows(list, dim, isFU) {
+  const by = {};
+  for (const x of list) {
+    const k = x[dim];
+    const o = by[k] || (by[k] = isFU ? { k, today: 0, overdue: 0, upcoming: 0, hot: 0, total: 0 } : { k, total: 0, hot: 0, warm: 0, cold: 0, junk: 0, enrolled: 0, notDisposed: 0, support: 0, closed: 0, proj: 0, actual: 0, fuSet: 0, conv: 0 });
+    if (isFU) { o[x.bucket] += x.n; o.total += x.n; if (x.hot) o.hot += x.n; }
+    else { o.total += x.leads; o[x.cat] += x.leads; o.proj += x.proj; o.actual += x.actual; o.fuSet += x.fuSet; o.conv += x.conv; }
+  }
+  return Object.values(by).sort((a, b) => sortDim(a.k, b.k));
+}
+function scopedLeadRows(src) {
+  const emails = new Set(current().rows.map((r) => r.email));
+  return src.filter((x) => emails.has(x.e) && leadMatch(x, S.lf));
 }
 
 /* ---------------- Follow-ups ---------------- */
 function renderFU() {
   const { rows } = current();
-  const list = rows.filter((r) => r.p.fu).sort((a, b) => b.fuTotal - a.fuTotal);
-  if (!list.length) { $("page-followups").innerHTML = '<div class="empty">FU Summary data nahi mila.</div>'; return; }
-  const s = (k) => list.reduce((t, r) => t + (r.p.fu[k] || 0), 0);
+  const list = rows.filter((r) => r.fu && r.fu.total).sort((a, b) => b.fuTotal - a.fuTotal);
+  const head = filterBar("fuf");
+  if (!list.length) { $("page-followups").innerHTML = head + '<div class="empty">Is filter mein follow-up data nahi.</div>'; bindFilterBar("fuf"); return; }
+  const s = (k) => sum(list.map((r) => r.fu[k] || 0));
   const tot = s("total"), od = s("overdue");
-  $("page-followups").innerHTML = `
+  const dimL = Object.fromEntries(LEAD_DIMS);
+  const bd = breakdownRows(scopedLeadRows(S.model.fu), S.fuDim, true);
+  $("page-followups").innerHTML = head + `
     <div class="kpis">
       ${kpi("Total follow-ups", FMT.int(tot), `${list.length} counselors`)}
-      ${kpi("Due today", FMT.int(s("today")), `${FMT.int(s("todayHot"))} hot · ${FMT.int(s("todayWarm"))} warm`)}
+      ${kpi("Due today", FMT.int(s("today")), `${FMT.int(s("todayHot"))} hot`)}
       ${kpi("Overdue", FMT.int(od), `${tot ? FMT.pct((od / tot) * 100) : "–"} · ${FMT.int(s("odHot"))} hot`)}
-      ${kpi("Upcoming", FMT.int(s("upcoming")), `${FMT.int(s("upHot"))} hot · ${FMT.int(s("upWarm"))} warm`)}
+      ${kpi("Upcoming", FMT.int(s("upcoming")), `${FMT.int(s("upHot"))} hot`)}
     </div>
-    <div class="section card"><h3>Follow-up status per counselor</h3><div class="sub">Count of follow-ups · sorted by total</div>${chartBox("fuChart", "tall")}</div>
+    <div class="section card"><h3>Follow-up status per counselor</h3><div class="sub">Count of follow-ups · sorted by total</div><div class="chart-box" style="height:${Math.max(340, list.length * 22 + 70)}px"><canvas id="fuChart"></canvas></div></div>
+    <div class="section">${sectionHead("Breakdown", "Follow-ups split by lead attribute", `<div class="tabs-inline" id="fuDims">${LEAD_DIMS.map(([k, l]) => `<button data-k="${k}" class="${k === S.fuDim ? "on" : ""}">${l}</button>`).join("")}</div>`)}
+      <div class="grid g2">
+        <div class="card" style="padding:6px"><div class="table-wrap" style="max-height:420px"><table class="data">
+          <thead><tr><th>${esc(dimL[S.fuDim])}</th><th class="num">Today</th><th class="num">Overdue</th><th class="num">Upcoming</th><th class="num">Total</th><th class="num">Hot</th><th class="num">Overdue %</th></tr></thead>
+          <tbody>${bd.map((b) => `<tr><td>${esc(b.k)}</td><td class="num">${FMT.int(b.today)}</td><td class="num">${FMT.int(b.overdue)}</td><td class="num">${FMT.int(b.upcoming)}</td><td class="num"><b>${FMT.int(b.total)}</b></td><td class="num">${FMT.int(b.hot)}</td><td class="num ${tone("fuOverduePct", b.total ? (b.overdue / b.total) * 100 : null)}">${b.total ? FMT.pct((b.overdue / b.total) * 100) : "–"}</td></tr>`).join("")}</tbody>
+        </table></div></div>
+        ${card("Follow-ups by " + esc(dimL[S.fuDim].toLowerCase()), "Today / overdue / upcoming", `<div class="chart-box" style="height:${Math.max(300, bd.length * 24 + 70)}px"><canvas id="fuBd"></canvas></div>`)}
+      </div>
+    </div>
     <div class="section card" style="padding:6px"><div class="table-wrap"><table class="data">
-      <thead><tr><th>Counselor</th><th class="num">Today hot</th><th class="num">Today warm</th><th class="num">Today</th><th class="num">Overdue hot</th><th class="num">Overdue warm</th><th class="num">Overdue</th><th class="num">Upcoming hot</th><th class="num">Upcoming warm</th><th class="num">Upcoming</th><th class="num">Total</th><th class="num">Overdue %</th></tr></thead>
-      <tbody>${list.map((r) => { const f = r.p.fu; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num">${FMT.int(f.todayHot)}</td><td class="num">${FMT.int(f.todayWarm)}</td><td class="num"><b>${FMT.int(f.today)}</b></td><td class="num">${FMT.int(f.odHot)}</td><td class="num">${FMT.int(f.odWarm)}</td><td class="num"><b>${FMT.int(f.overdue)}</b></td><td class="num">${FMT.int(f.upHot)}</td><td class="num">${FMT.int(f.upWarm)}</td><td class="num"><b>${FMT.int(f.upcoming)}</b></td><td class="num"><b>${FMT.int(f.total)}</b></td><td class="num ${tone("fuOverduePct", f.overduePct)}"><b>${FMT.pct(f.overduePct)}</b></td></tr>`; }).join("")}</tbody>
-      <tfoot><tr><td>Total</td><td class="num">${FMT.int(s("todayHot"))}</td><td class="num">${FMT.int(s("todayWarm"))}</td><td class="num">${FMT.int(s("today"))}</td><td class="num">${FMT.int(s("odHot"))}</td><td class="num">${FMT.int(s("odWarm"))}</td><td class="num">${FMT.int(od)}</td><td class="num">${FMT.int(s("upHot"))}</td><td class="num">${FMT.int(s("upWarm"))}</td><td class="num">${FMT.int(s("upcoming"))}</td><td class="num">${FMT.int(tot)}</td><td class="num">${tot ? FMT.pct((od / tot) * 100) : "–"}</td></tr></tfoot>
-    </table></div></div>`;
-  chart("fuChart", { type: "bar", data: { labels: list.map((r) => r.name), datasets: [
-      barDs("Today", list.map((r) => r.p.fu.today), C.s1, { borderRadius: 0, borderWidth: { right: 2 }, borderColor: "#131a2a" }),
-      barDs("Overdue", list.map((r) => r.p.fu.overdue), C.s2, { borderRadius: 0, borderWidth: { right: 2 }, borderColor: "#131a2a" }),
-      barDs("Upcoming", list.map((r) => r.p.fu.upcoming), C.s3, { borderRadius: { topRight: 4, bottomRight: 4 } })] },
-    options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "start" }) }),
-      scales: { x: { stacked: true, grid: { color: C.grid }, ticks: { color: C.text }, border: { display: false } }, y: { stacked: true, grid: { display: false }, ticks: { color: C.text } } } }) });
+      <thead><tr><th>Counselor</th><th class="num">Today</th><th class="num">Today hot</th><th class="num">Overdue</th><th class="num">Overdue hot</th><th class="num">Upcoming</th><th class="num">Upcoming hot</th><th class="num">Total</th><th class="num">Overdue %</th></tr></thead>
+      <tbody>${list.map((r) => { const f = r.fu; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num"><b>${FMT.int(f.today)}</b></td><td class="num">${FMT.int(f.todayHot)}</td><td class="num"><b>${FMT.int(f.overdue)}</b></td><td class="num">${FMT.int(f.odHot)}</td><td class="num"><b>${FMT.int(f.upcoming)}</b></td><td class="num">${FMT.int(f.upHot)}</td><td class="num"><b>${FMT.int(f.total)}</b></td><td class="num ${tone("fuOverduePct", r.fuOverduePct)}"><b>${FMT.pct(r.fuOverduePct)}</b></td></tr>`; }).join("")}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${FMT.int(s("today"))}</td><td class="num">${FMT.int(s("todayHot"))}</td><td class="num">${FMT.int(od)}</td><td class="num">${FMT.int(s("odHot"))}</td><td class="num">${FMT.int(s("upcoming"))}</td><td class="num">${FMT.int(s("upHot"))}</td><td class="num">${FMT.int(tot)}</td><td class="num">${tot ? FMT.pct((od / tot) * 100) : "–"}</td></tr></tfoot>
+    </table></div></div>
+    <p class="note">Latest FU dump only. Source: DB FU (FU Summary Calc).</p>`;
+  bindFilterBar("fuf");
+  document.querySelectorAll("#fuDims button").forEach((b) => (b.onclick = () => { S.fuDim = b.dataset.k; renderFU(); }));
+  const stackedH = (labels, sets) => ({ type: "bar", data: { labels, datasets: sets.map(([l, d, c], i) => barDs(l, d, c, { borderRadius: 0, borderWidth: i < sets.length - 1 ? { right: 2 } : 0, borderColor: "#131a2a", maxBarThickness: 18 })) },
+    options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false }, plugins: Object.assign(baseOpts().plugins, { legend: legendStart() }),
+      scales: Object.assign(hBarScales(true, false), { y: { stacked: true, grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } }) }) });
+  chart("fuChart", stackedH(list.map((r) => r.name), [["Today", list.map((r) => r.fu.today), C.s1], ["Overdue", list.map((r) => r.fu.overdue), C.s2], ["Upcoming", list.map((r) => r.fu.upcoming), C.s3]]));
+  chart("fuBd", stackedH(bd.map((b) => b.k), [["Today", bd.map((b) => b.today), C.s1], ["Overdue", bd.map((b) => b.overdue), C.s2], ["Upcoming", bd.map((b) => b.upcoming), C.s3]]));
 }
 
 /* ---------------- NSAT ---------------- */
 function renderNSAT() {
   const { rows } = current();
-  const list = rows.filter((r) => r.p.nsat).sort((a, b) => b.nsatHWPct - a.nsatHWPct);
-  if (!list.length) { $("page-nsat").innerHTML = '<div class="empty">NSAT Lead Summary data nahi mila.</div>'; return; }
-  const s = (k) => list.reduce((t, r) => t + (r.p.nsat[k] || 0), 0);
-  const tot = s("total"), hw = s("hot") + s("warm"), pj = s("projWI"), ac = s("actualWI");
+  const list = rows.filter((r) => r.nsat && r.nsat.total).sort((a, b) => b.nsatHWPct - a.nsatHWPct);
+  const head = filterBar("nsf");
+  if (!list.length) { $("page-nsat").innerHTML = head + '<div class="empty">Is filter mein NSAT data nahi.</div>'; bindFilterBar("nsf"); return; }
+  const s = (k) => sum(list.map((r) => r.nsat[k] || 0));
+  const tot = s("total"), hw = s("hot") + s("warm"), pj = s("proj"), ac = s("actual");
   const cats = [["hot", "Hot", C.s2], ["warm", "Warm", C.s3], ["cold", "Cold", C.s1], ["junk", "Junk / NI", C.s4], ["notDisposed", "Not disposed", C.gray]];
-  $("page-nsat").innerHTML = `
+  const dimL = Object.fromEntries(LEAD_DIMS);
+  const bd = breakdownRows(scopedLeadRows(S.model.nsat), S.nsDim, false);
+  // counselor x dimension matrix (H+W %)
+  const matrixVals = bd.map((b) => b.k);
+  const scoped = scopedLeadRows(S.model.nsat);
+  const cell = {};
+  for (const x of scoped) { const o = ((cell[x.e] = cell[x.e] || {})[x[S.nsDim]] = (cell[x.e] || {})[x[S.nsDim]] || { t: 0, hw: 0 }); o.t += x.leads; if (x.cat === "hot" || x.cat === "warm") o.hw += x.leads; }
+  const shade = (p) => (p == null ? "background:rgba(255,255,255,0.02);color:var(--text-3)" : `background:rgba(0,168,136,${(0.1 + 0.8 * Math.min(1, p / 60)).toFixed(2)});color:#fff`);
+  $("page-nsat").innerHTML = head + `
     <div class="kpis">
       ${kpi("NSAT leads", FMT.int(tot), `${list.length} counselors`)}
       ${kpi("Hot + warm", FMT.pct(tot ? (hw / tot) * 100 : null), `${FMT.int(s("hot"))} hot · ${FMT.int(s("warm"))} warm`)}
       ${kpi("Not disposed", FMT.pct(tot ? (s("notDisposed") / tot) * 100 : null), `${FMT.int(s("notDisposed"))} leads`)}
       ${kpi("Projected walk-ins", FMT.int(pj), `${tot ? FMT.pct((pj / tot) * 100) : "–"} of leads`)}
       ${kpi("Actual walk-ins", FMT.int(ac), `${pj ? FMT.pct((ac / pj) * 100) : "–"} of projected`)}
-      ${kpi("Converted", FMT.int(s("converted")), `${FMT.int(s("fuSet"))} follow-ups set`)}
+      ${kpi("Converted", FMT.int(s("conv")), `${FMT.int(s("fuSet"))} follow-ups set`)}
+    </div>
+    <div class="section">${sectionHead("Breakdown", "NSAT leads split by lead attribute", `<div class="tabs-inline" id="nsDims">${LEAD_DIMS.map(([k, l]) => `<button data-k="${k}" class="${k === S.nsDim ? "on" : ""}">${l}</button>`).join("")}</div>`)}
+      <div class="grid g2">
+        <div class="card" style="padding:6px"><div class="table-wrap" style="max-height:460px"><table class="data">
+          <thead><tr><th>${esc(dimL[S.nsDim])}</th><th class="num">Leads</th><th class="num">Hot</th><th class="num">Warm</th><th class="num">H+W %</th><th class="num">Proj WI</th><th class="num">Actual WI</th><th class="num">WI conv %</th><th class="num">Converted</th></tr></thead>
+          <tbody>${bd.map((b) => `<tr><td>${esc(b.k)}</td><td class="num"><b>${FMT.int(b.total)}</b></td><td class="num">${FMT.int(b.hot)}</td><td class="num">${FMT.int(b.warm)}</td><td class="num"><b>${b.total ? FMT.pct(((b.hot + b.warm) / b.total) * 100) : "–"}</b></td><td class="num">${FMT.int(b.proj)}</td><td class="num">${FMT.int(b.actual)}</td><td class="num">${b.proj ? FMT.pct((b.actual / b.proj) * 100) : "–"}</td><td class="num">${FMT.int(b.conv)}</td></tr>`).join("")}</tbody>
+          <tfoot><tr><td>Total</td><td class="num">${FMT.int(sum(bd.map((b) => b.total)))}</td><td class="num">${FMT.int(sum(bd.map((b) => b.hot)))}</td><td class="num">${FMT.int(sum(bd.map((b) => b.warm)))}</td><td></td><td class="num">${FMT.int(sum(bd.map((b) => b.proj)))}</td><td class="num">${FMT.int(sum(bd.map((b) => b.actual)))}</td><td></td><td class="num">${FMT.int(sum(bd.map((b) => b.conv)))}</td></tr></tfoot>
+        </table></div></div>
+        ${card("Lead mix by " + esc(dimL[S.nsDim].toLowerCase()), "% of leads in each category", `<div class="chart-box" style="height:${Math.max(300, bd.length * 24 + 70)}px"><canvas id="nsBd"></canvas></div>`)}
+      </div>
+    </div>
+    <div class="section">${sectionHead("Counselor × " + esc(dimL[S.nsDim].toLowerCase()), "Hot + warm % (leads in brackets) · darker = higher")}
+      <div class="card" style="padding:6px"><div class="table-wrap" style="max-height:520px"><table class="data heat">
+        <thead><tr><th>Counselor</th>${matrixVals.map((v) => `<th class="d">${esc(v)}</th>`).join("")}</tr></thead>
+        <tbody>${list.map((r) => `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td>${matrixVals.map((v) => { const o = (cell[r.email] || {})[v]; const p = o && o.t ? (o.hw / o.t) * 100 : null; return `<td class="h" style="${shade(p)}" title="${esc(r.name)} · ${esc(v)}: ${o ? o.hw + " of " + o.t : "no leads"}">${p == null ? "·" : p.toFixed(0) + "%<span style='opacity:.7;font-size:10px'> (" + o.t + ")</span>"}</td>`; }).join("")}</tr>`).join("")}</tbody>
+      </table></div></div>
     </div>
     <div class="section grid g2">
-      ${card("Lead category mix", "% of each counselor's NSAT leads · sorted by hot + warm %", chartBox("nsMix", "tall"))}
-      ${card("Projected vs actual walk-ins", "Count per counselor", chartBox("nsWI", "tall"))}
+      ${card("Lead category mix per counselor", "% of each counselor's NSAT leads · sorted by hot + warm %", `<div class="chart-box" style="height:${Math.max(340, list.length * 22 + 70)}px"><canvas id="nsMix"></canvas></div>`)}
+      ${card("Projected vs actual walk-ins", "Count per counselor", `<div class="chart-box" style="height:${Math.max(340, list.length * 22 + 70)}px"><canvas id="nsWI"></canvas></div>`)}
     </div>
     <div class="section card" style="padding:6px"><div class="table-wrap"><table class="data">
       <thead><tr><th>Counselor</th><th class="num">Leads</th><th class="num">Hot</th><th class="num">Warm</th><th class="num">Cold</th><th class="num">Junk/NI</th><th class="num">Enrolled</th><th class="num">Not disp.</th><th class="num">H+W %</th><th class="num">ND %</th><th class="num">Proj WI</th><th class="num">Actual WI</th><th class="num">WI conv %</th><th class="num">FU set</th><th class="num">Converted</th></tr></thead>
-      <tbody>${list.map((r) => { const n = r.p.nsat; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num">${FMT.int(n.total)}</td><td class="num">${FMT.int(n.hot)}</td><td class="num">${FMT.int(n.warm)}</td><td class="num">${FMT.int(n.cold)}</td><td class="num">${FMT.int(n.junk)}</td><td class="num">${FMT.int(n.enrolled)}</td><td class="num">${FMT.int(n.notDisposed)}</td><td class="num"><b>${FMT.pct(n.hwPct)}</b></td><td class="num">${FMT.pct(n.ndPct)}</td><td class="num">${FMT.int(n.projWI)}</td><td class="num"><b>${FMT.int(n.actualWI)}</b></td><td class="num">${FMT.pct(r.nsatWIConv)}</td><td class="num">${FMT.int(n.fuSet)}</td><td class="num"><b>${FMT.int(n.converted)}</b></td></tr>`; }).join("")}</tbody>
-      <tfoot><tr><td>Total</td><td class="num">${FMT.int(tot)}</td><td class="num">${FMT.int(s("hot"))}</td><td class="num">${FMT.int(s("warm"))}</td><td class="num">${FMT.int(s("cold"))}</td><td class="num">${FMT.int(s("junk"))}</td><td class="num">${FMT.int(s("enrolled"))}</td><td class="num">${FMT.int(s("notDisposed"))}</td><td class="num">${FMT.pct(tot ? (hw / tot) * 100 : null)}</td><td class="num">${FMT.pct(tot ? (s("notDisposed") / tot) * 100 : null)}</td><td class="num">${FMT.int(pj)}</td><td class="num">${FMT.int(ac)}</td><td class="num">${FMT.pct(pj ? (ac / pj) * 100 : null)}</td><td class="num">${FMT.int(s("fuSet"))}</td><td class="num">${FMT.int(s("converted"))}</td></tr></tfoot>
-    </table></div></div>`;
-  chart("nsMix", { type: "bar", data: { labels: list.map((r) => r.name), datasets: cats.map(([k, l, c], i) => barDs(l, list.map((r) => (r.p.nsat.total ? +((r.p.nsat[k] / r.p.nsat.total) * 100).toFixed(1) : 0)), c, { borderRadius: 0, borderWidth: i < cats.length - 1 ? { right: 2 } : 0, borderColor: "#131a2a" })) },
+      <tbody>${list.map((r) => { const n = r.nsat; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td class="num">${FMT.int(n.total)}</td><td class="num">${FMT.int(n.hot)}</td><td class="num">${FMT.int(n.warm)}</td><td class="num">${FMT.int(n.cold)}</td><td class="num">${FMT.int(n.junk)}</td><td class="num">${FMT.int(n.enrolled)}</td><td class="num">${FMT.int(n.notDisposed)}</td><td class="num"><b>${FMT.pct(r.nsatHWPct)}</b></td><td class="num">${FMT.pct(r.nsatNDPct)}</td><td class="num">${FMT.int(n.proj)}</td><td class="num"><b>${FMT.int(n.actual)}</b></td><td class="num">${FMT.pct(r.nsatWIConv)}</td><td class="num">${FMT.int(n.fuSet)}</td><td class="num"><b>${FMT.int(n.conv)}</b></td></tr>`; }).join("")}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${FMT.int(tot)}</td><td class="num">${FMT.int(s("hot"))}</td><td class="num">${FMT.int(s("warm"))}</td><td class="num">${FMT.int(s("cold"))}</td><td class="num">${FMT.int(s("junk"))}</td><td class="num">${FMT.int(s("enrolled"))}</td><td class="num">${FMT.int(s("notDisposed"))}</td><td class="num">${FMT.pct(tot ? (hw / tot) * 100 : null)}</td><td class="num">${FMT.pct(tot ? (s("notDisposed") / tot) * 100 : null)}</td><td class="num">${FMT.int(pj)}</td><td class="num">${FMT.int(ac)}</td><td class="num">${FMT.pct(pj ? (ac / pj) * 100 : null)}</td><td class="num">${FMT.int(s("fuSet"))}</td><td class="num">${FMT.int(s("conv"))}</td></tr></tfoot>
+    </table></div></div>
+    <p class="note">Latest NSAT dump. Source: DB NSAT (NSAT Summary Calc).</p>`;
+  bindFilterBar("nsf");
+  document.querySelectorAll("#nsDims button").forEach((b) => (b.onclick = () => { S.nsDim = b.dataset.k; renderNSAT(); }));
+  const pctStack = (labels, getter) => ({ type: "bar", data: { labels, datasets: cats.map(([k, l, c], i) => barDs(l, getter(k), c, { borderRadius: 0, borderWidth: i < cats.length - 1 ? { right: 2 } : 0, borderColor: "#131a2a", maxBarThickness: 18 })) },
     options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "start" }), tooltip: Object.assign(baseOpts().plugins.tooltip, { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw}%` } }) }),
-      scales: { x: { stacked: true, max: 100, grid: { color: C.grid }, ticks: { color: C.text, callback: (v) => v + "%" }, border: { display: false } }, y: { stacked: true, grid: { display: false }, ticks: { color: C.text } } } }) });
-  const wl = list.slice().sort((a, b) => b.p.nsat.projWI - a.p.nsat.projWI);
-  chart("nsWI", { type: "bar", data: { labels: wl.map((r) => r.name), datasets: [barDs("Projected", wl.map((r) => r.p.nsat.projWI), C.s1), barDs("Actual", wl.map((r) => r.p.nsat.actualWI), C.s2)] },
-    options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false },
-      plugins: Object.assign(baseOpts().plugins, { legend: Object.assign(baseOpts().plugins.legend, { display: true, position: "top", align: "start" }) }),
-      scales: { x: { grid: { color: C.grid }, ticks: { color: C.text }, beginAtZero: true, border: { display: false } }, y: { grid: { display: false }, ticks: { color: C.text } } } }) });
+      plugins: Object.assign(baseOpts().plugins, { legend: legendStart(), tooltip: tip((c) => ` ${c.dataset.label}: ${c.raw}%`) }),
+      scales: Object.assign(hBarScales(true, true, 100), { y: { stacked: true, grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } }) }) });
+  chart("nsBd", pctStack(bd.map((b) => b.k), (k) => bd.map((b) => (b.total ? +((b[k] / b.total) * 100).toFixed(1) : 0))));
+  chart("nsMix", pctStack(list.map((r) => r.name), (k) => list.map((r) => (r.nsat.total ? +((r.nsat[k] / r.nsat.total) * 100).toFixed(1) : 0))));
+  const wl = list.slice().sort((a, b) => b.nsat.proj - a.nsat.proj);
+  chart("nsWI", { type: "bar", data: { labels: wl.map((r) => r.name), datasets: [barDs("Projected", wl.map((r) => r.nsat.proj), C.s1, { maxBarThickness: 9 }), barDs("Actual", wl.map((r) => r.nsat.actual), C.s2, { maxBarThickness: 9 })] },
+    options: baseOpts({ indexAxis: "y", interaction: { mode: "index", axis: "y", intersect: false }, plugins: Object.assign(baseOpts().plugins, { legend: legendStart() }),
+      scales: Object.assign(hBarScales(false, false), { y: { grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } }) }) });
 }
 
 /* ---------------- City ---------------- */
 function renderCity() {
   const { rows, dates } = current();
-  const list = rows.filter((r) => r.p.city).sort((a, b) => b.cityFills - a.cityFills);
-  if (!list.length) { $("page-city").innerHTML = '<div class="empty">City DOD Summary data nahi mila.</div>'; return; }
-  const ds = dates.length ? dates : (S.model.raw.city ? S.model.raw.city.dates : []);
-  const tot = list.reduce((s, r) => s + r.cityFills, 0);
-  const zero = list.filter((r) => r.cityFills === 0);
-  const max = Math.max(1, ...list.flatMap((r) => ds.map((d) => r.p.city.daily[d] || 0)));
+  const list = rows.filter((r) => Object.keys(r.p.cityDaily).length || r.activeDays);
+  if (!list.length) { $("page-city").innerHTML = '<div class="empty">City form fill data nahi mila.</div>'; return; }
+  const ds = dates;
+  list.forEach((r) => { if (r.cityFills == null) r.cityFills = 0; });
+  const tot = sum(list.map((r) => r.cityFills));
+  const zero = list.filter((r) => r.cityFills === 0 && r.activeDays);
+  const max = Math.max(1, ...list.flatMap((r) => ds.map((d) => r.p.cityDaily[d] || 0)));
   const shade = (v) => (v <= 0 ? "background:rgba(255,255,255,0.02);color:var(--text-3)" : `background:rgba(0,168,136,${(0.15 + 0.75 * (v / max)).toFixed(2)});color:#fff`);
   const ranked = rankBy(list, "cityFills");
   $("page-city").innerHTML = `
@@ -1510,14 +1504,15 @@ function renderCity() {
       ${kpi("Form fills", FMT.int(tot), periodLabel())}
       ${kpi("Per day", ds.length ? FMT.dec1(tot / ds.length) : "–", `${ds.length} days`)}
       ${kpi("Per counselor", list.length ? FMT.dec1(tot / list.length) : "–", `${list.length} counselors`)}
-      ${kpi("Zero fills", FMT.int(zero.length), zero.length ? esc(zero.map((r) => r.name.split(" ")[0]).join(", ")) : "Everyone has fills")}
+      ${kpi("Zero fills (active)", FMT.int(zero.length), zero.length ? esc(zero.slice(0, 6).map((r) => r.name.split(" ")[0]).join(", ")) + (zero.length > 6 ? "…" : "") : "Everyone has fills")}
     </div>
-    <div class="section card"><h3>Form fills per day</h3><div class="sub">Team total</div>${chartBox("cityChart")}</div>
+    <div class="section card"><h3>Form fills per day</h3><div class="sub">Total</div>${chartBox("cityChart")}</div>
     <div class="section card" style="padding:6px"><div class="table-wrap"><table class="data heat">
       <thead><tr><th>#</th><th>Counselor</th><th class="num">Fills</th><th class="num">Days with fills</th>${ds.slice().reverse().map((d) => `<th class="d">${niceDate(d)}</th>`).join("")}</tr></thead>
-      <tbody>${ranked.map((r) => `<tr class="click" data-open="${esc(r.email)}"><td>${rankBadge(r._rank)}</td><td>${personCell(r, tlName(r.tl))}</td><td class="num"><b>${FMT.int(r.cityFills)}</b></td><td class="num">${ds.filter((d) => (r.p.city.daily[d] || 0) > 0).length}</td>${ds.slice().reverse().map((d) => { const v = r.p.city.daily[d] || 0; return `<td class="h" style="${shade(v)}">${v || "·"}</td>`; }).join("")}</tr>`).join("")}</tbody>
-    </table></div></div>`;
-  chart("cityChart", { type: "bar", data: { labels: ds.map(niceDate), datasets: [barDs("Form fills", ds.map((d) => list.reduce((s, r) => s + (r.p.city.daily[d] || 0), 0)), C.s3)] }, options: baseOpts() });
+      <tbody>${ranked.map((r) => `<tr class="click" data-open="${esc(r.email)}"><td>${rankBadge(r._rank)}</td><td>${personCell(r, tlName(r.tl))}</td><td class="num"><b>${FMT.int(r.cityFills)}</b></td><td class="num">${ds.filter((d) => (r.p.cityDaily[d] || 0) > 0).length}</td>${ds.slice().reverse().map((d) => { const v = r.p.cityDaily[d] || 0; return `<td class="h" style="${shade(v)}">${v || "·"}</td>`; }).join("")}</tr>`).join("")}</tbody>
+    </table></div></div>
+    <p class="note">Source: DB City (City Tracker, by fill date).</p>`;
+  chart("cityChart", { type: "bar", data: { labels: ds.map(niceDate), datasets: [barDs("Form fills", ds.map((d) => sum(list.map((r) => r.p.cityDaily[d] || 0))), C.s3)] }, options: baseOpts() });
 }
 
 const RENDER = { overview: renderOverview, leaderboard: renderLeaderboard, counselor: renderCounselor, compare: renderCompare, calling: renderCalling, ttanalysis: renderTT, followups: renderFU, nsat: renderNSAT, city: renderCity };
@@ -1540,7 +1535,7 @@ function show(page) {
 }
 
 function fillTLs() {
-  const tls = Array.from(new Set(Object.values(S.model.people).map((p) => p.tl).filter(Boolean))).sort();
+  const tls = Array.from(new Set(Object.values(S.model.people).map((p) => p.tl).filter(Boolean))).sort((a, b) => tlName(a).localeCompare(tlName(b)));
   const opts = [["all", tls.length > 1 ? "All TLs" : "All"]].concat(tls.map((t) => [t, tlName(t)]));
   if (S.tl !== "all" && !tls.includes(S.tl)) S.tl = "all";
   $("tlFilter").innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === S.tl ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -1555,24 +1550,24 @@ async function load() {
   const btn = $("refreshBtn"); btn.classList.add("spin");
   const keys = Object.keys(CONFIG.TABS);
   const res = await Promise.allSettled(keys.map((k) => fetchTab(k)));
-  const parsers = { counselor: parseCounselorLevel, fu: parseFU, nsat: parseNSAT, tt: parseTT, city: parseCity, dod: parseDOD };
-  const raw = {};
-  const errs = [];
+  const raw = {}, errs = [];
   keys.forEach((k, i) => {
-    if (res[i].status !== "fulfilled") { S.status[k] = res[i].reason.message; errs.push(res[i].reason.message); return; }
-    try { raw[k] = parsers[k](res[i].value); S.status[k] = true; }
-    catch (e) { S.status[k] = e.message; errs.push(e.message); }
+    if (res[i].status === "fulfilled") { raw[k] = res[i].value; S.status[k] = true; }
+    else { S.status[k] = res[i].reason.message; errs.push(res[i].reason.message); }
   });
   btn.classList.remove("spin");
   renderSources();
   if (!Object.keys(raw).length) {
     $("live").classList.add("err"); $("updated").textContent = "Load failed";
-    $("loading").innerHTML = `<div style="text-align:center;max-width:520px"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Sheet se data nahi aaya.<br><br>Sheet mein <b>File › Share › Publish to web</b> kholo:<br>1. <b>Entire Document</b> chuno, format kuch bhi<br>2. <b>Published content &amp; settings</b> mein "Require viewers to sign in" / "Restrict access" <b>off</b> rakho<br>3. <b>Automatically republish when changes are made</b> on rakho, phir <b>Publish</b></div><div class="muted small" style="margin-top:8px">${esc(errs.join(" · "))}</div></div>`;
+    $("loading").hidden = false;
+    $("loading").innerHTML = `<div style="text-align:center;max-width:560px;line-height:1.6"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Sheet se data nahi aaya.<br><br>Sheet mein <b>File › Share › Publish to web</b> kholo:<br>1. <b>Entire Document</b> chuno<br>2. <b>Published content &amp; settings</b> mein "Require viewers to sign in" / "Restrict access" <b>off</b> rakho<br>3. <b>Automatically republish when changes are made</b> on rakho, phir <b>Publish</b></div><div class="muted small" style="margin-top:10px">${esc(errs.join(" · "))}</div></div>`;
     return;
   }
-  const model = buildModel({ dod: raw.dod, tt: raw.tt, cl: raw.counselor, city: raw.city, fu: raw.fu, nsat: raw.nsat });
-  model.raw = raw;
-  S.model = model;
+  try {
+    S.model = buildModel(raw);
+  } catch (e) {
+    console.error(e); toast("Data samajhne mein error: " + e.message); return;
+  }
   $("loading").hidden = true;
   $("live").classList.toggle("err", errs.length > 0);
   const now = new Date();
@@ -1583,10 +1578,7 @@ async function load() {
 }
 
 function init() {
-  if (typeof Chart !== "undefined") {
-    Chart.defaults.font.family = "Inter, system-ui, sans-serif";
-    Chart.defaults.color = C.text;
-  }
+  if (typeof Chart !== "undefined") { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.color = C.text; }
   const h = location.hash.replace("#", "");
   if (RENDER[h]) S.page = h;
   window.addEventListener("hashchange", () => show(location.hash.replace("#", "") || "overview"));
