@@ -277,6 +277,29 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
 .loading { display: grid; place-items: center; min-height: 50vh; color: var(--text-2); gap: 12px; }
 .loader { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.1); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 
+/* ---------- timeline ---------- */
+.timeline { display: flex; flex-direction: column; gap: 4px; overflow-x: auto; }
+.tl-row { display: grid; grid-template-columns: 190px minmax(420px, 1fr) 270px; align-items: center; gap: 12px; padding: 5px 4px; border-radius: 8px; min-width: 900px; }
+.tl-row.click { cursor: pointer; }
+.tl-row.click:hover { background: rgba(255,255,255,0.03); }
+.tl-name .p-name { font-size: 13px; }
+.tl-track { position: relative; height: 20px; background: rgba(255,255,255,0.03); border-radius: 6px; }
+.tl-scale { background: transparent; height: 18px; }
+.tl-scale span { position: absolute; transform: translateX(-50%); font-size: 10.5px; color: var(--text-3); white-space: nowrap; top: 2px; }
+.tl-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.05); }
+.tl-rule { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1.5px dashed rgba(195,202,216,0.45); }
+.tl-span { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; background: linear-gradient(90deg, rgba(51,140,237,0.75), rgba(34,211,238,0.6)); }
+.tl-brk { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: #f0883e; box-shadow: 0 0 0 1.5px #131a2a; min-width: 3px; }
+.tl-brk.long { background: #dc3c3d; }
+.tl-meta { display: grid; grid-template-columns: 1fr 1fr 0.6fr 0.9fr; gap: 6px; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.tl-axis .tl-meta span { font-size: 10.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 12px; color: var(--text-2); }
+.tl-legend i { display: inline-block; width: 14px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.lg-span { background: linear-gradient(90deg, rgba(51,140,237,0.75), rgba(34,211,238,0.6)); }
+.lg-brk { background: #f0883e; }
+.lg-long { background: #dc3c3d; }
+.lg-rule { border-left: 1.5px dashed rgba(195,202,216,0.6); width: 0 !important; height: 12px !important; border-radius: 0 !important; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1200px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .g3 { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (max-width: 900px) {
@@ -323,6 +346,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
       <div class="nav-label">People</div>
       <a href="#counselor" data-page="counselor"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5m0 2c-3.33 0-10 1.67-10 5v3h20v-3c0-3.33-6.67-5-10-5"/></svg>Counselor 1:1</a>
       <a href="#compare" data-page="compare"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.01 14H2v2h7.01v3L13 15l-3.99-4zm5.98-1v-3H22V8h-7.01V5L11 9z"/></svg>Compare</a>
+      <a href="#discipline" data-page="discipline"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 1H9v2h6zm-4 13h2V8h-2zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.96 8.96 0 0 0 12 4a9 9 0 1 0 9 9c0-2.12-.74-4.07-1.97-5.61M12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14"/></svg>Break &amp; Discipline</a>
       <div class="nav-label">Reports</div>
       <a href="#calling" data-page="calling"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24 11.4 11.4 0 0 0 3.58.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z"/></svg>DOD TT · CC · EC</a>
       <a href="#ttanalysis" data-page="ttanalysis"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2m4.2 14.2L11 13V7h1.5v5.2l4.5 2.7z"/></svg>TT Analysis</a>
@@ -360,6 +384,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
       <section class="page" id="page-leaderboard"></section>
       <section class="page" id="page-counselor"></section>
       <section class="page" id="page-compare"></section>
+      <section class="page" id="page-discipline"></section>
       <section class="page" id="page-calling"></section>
       <section class="page" id="page-ttanalysis"></section>
       <section class="page" id="page-followups"></section>
@@ -385,8 +410,12 @@ const CONFIG = {
     leads: { gid: "9900002", name: "DB Leads" },
     nsat:  { gid: "9900003", name: "DB NSAT" },
     fu:    { gid: "9900004", name: "DB FU" },
-    city:  { gid: "9900005", name: "DB City" }
+    city:  { gid: "9900005", name: "DB City" },
+    day:   { gid: "9900006", name: "DB Day" },
+    brk:   { gid: "9900007", name: "DB Breaks" }
   },
+  // Discipline rules (editable on the Discipline page; saved in the browser)
+  RULES: { breakMin: 15, allowedBreak: 60, startBy: "10:00", endAfter: "19:00" },
   REFRESH_MINUTES: 5,
   ACTIVE_DAY_MIN: 60,   // a day counts as active when talktime >= 60 min (same as the report)
   TARGET: { ttPerDayMin: 240, ccPerDay: 60, ecPerDay: 25, fuOverduePct: 10 }
@@ -462,6 +491,14 @@ function toISO(v) {
   if (m && MON[m[2].toLowerCase()]) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${pad2(MON[m[2].toLowerCase()])}-${pad2(m[1])}`;
   return null;
 }
+/** "09:29" | "9:29 AM" -> minutes since midnight */
+function clockMin(v) {
+  const m = String(v == null ? "" : v).trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
+  if (!m) return null;
+  let h = +m[1];
+  if (m[3]) { const pm = m[3].toLowerCase() === "pm"; if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+  return h * 60 + +m[2];
+}
 function nameFromEmail(email) {
   return String(email).split("@")[0].replace(/[0-9]+$/, "").split(/[._]/).filter(Boolean)
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(" ");
@@ -492,7 +529,7 @@ function catKey(c) {
 function buildModel(src) {
   const people = {};
   const tlNames = {};
-  const ensure = (e) => (people[e] = people[e] || { email: e, name: nameFromEmail(e), tl: "", pod: "", daily: {}, leadsDaily: {}, cityDaily: {} });
+  const ensure = (e) => (people[e] = people[e] || { email: e, name: nameFromEmail(e), tl: "", pod: "", daily: {}, leadsDaily: {}, cityDaily: {}, days: {}, breaks: {} });
   const setTL = (p, tl) => { if (tl && isEmail(tl) && !p.tl) p.tl = tl.toLowerCase(); };
   const dates = new Set();
 
@@ -525,6 +562,25 @@ function buildModel(src) {
     if (/^unique connected/i.test(m)) x.uc += v;
     else if (/^unique effective/i.test(m)) x.ue += v;
     else x[catKey(m)] += v;
+  }
+  // login / logout / dial time per day, and every gap >= 10 min between calls
+  for (const r of src.day || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.date);
+    if (!isEmail(e) || !d) continue;
+    const p = ensure(e);
+    const f = clockMin(r.first_call), l = clockMin(r.last_end);
+    if (f == null || l == null) continue;
+    p.days[d] = { first: f, last: l, dials: num(r.dials), busy: num(r.busy_sec), conn: num(r.connected) };
+  }
+  for (const r of src.brk || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.date);
+    if (!isEmail(e) || !d) continue;
+    const p = ensure(e);
+    const a = clockMin(r.break_start), b = clockMin(r.break_end);
+    if (a == null || b == null) continue;
+    (p.breaks[d] = p.breaks[d] || []).push({ s: a, e: b, m: num(r.minutes) || b - a });
   }
   // city form fills
   for (const r of src.city || []) {
@@ -610,7 +666,8 @@ const FMT = {
   pct: (v) => (v == null ? "–" : `${v.toFixed(1)}%`),
   int: (v) => (v == null ? "–" : Math.round(v).toLocaleString("en-IN")),
   dec1: (v) => (v == null ? "–" : v.toFixed(1)),
-  score: (v) => (v == null ? "–" : Math.round(v).toString())
+  score: (v) => (v == null ? "–" : Math.round(v).toString()),
+  clock: (m) => { if (m == null) return "–"; const h = Math.floor(m / 60) % 24, mi = Math.round(m % 60) % 60; return `${(h % 12) || 12}:${String(mi).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; }
 };
 
 const METRICS = [
@@ -657,17 +714,31 @@ const METRICS = [
   { key: "nsatWIConv", label: "Walk-in conversion (actual ÷ projected)", short: "WI conv %", group: "NSAT", fmt: "pct", better: "high" },
   { key: "nsatFuSet", label: "Follow-ups set", short: "FU set", group: "NSAT", fmt: "int", better: "high" },
   { key: "nsatConverted", label: "Converted", short: "Converted", group: "NSAT", fmt: "int", better: "high" },
+  // discipline (period, from DB Day + DB Breaks)
+  { key: "disciplineScore", label: "Discipline score", short: "Discipline", group: "Discipline", fmt: "score", better: "high" },
+  { key: "adherencePct", label: "Break adherence (days within allowed break)", short: "Break adh %", group: "Discipline", fmt: "pct", better: "high" },
+  { key: "breakMinAvg", label: "Break time / day", short: "Break/day", group: "Discipline", fmt: "hm", better: "low" },
+  { key: "breaksPerDay", label: "Breaks / day", short: "Breaks", group: "Discipline", fmt: "dec1", better: "low" },
+  { key: "longestBreak", label: "Longest break", short: "Longest", group: "Discipline", fmt: "hm", better: "low" },
+  { key: "loginAvg", label: "Avg first call", short: "First call", group: "Discipline", fmt: "clock", better: "low" },
+  { key: "logoutAvg", label: "Avg last call", short: "Last call", group: "Discipline", fmt: "clock", better: "high" },
+  { key: "spanAvg", label: "Working span / day", short: "Span", group: "Discipline", fmt: "hm", better: "high" },
+  { key: "busyAvg", label: "Dial + talk time / day", short: "Dial+TT", group: "Discipline", fmt: "hm", better: "high" },
+  { key: "utilPct", label: "Utilisation (dial + talk ÷ span)", short: "Util %", group: "Discipline", fmt: "pct", better: "high" },
+  { key: "lateDays", label: "Late starts", short: "Late", group: "Discipline", fmt: "int", better: "low" },
+  { key: "earlyDays", label: "Early ends", short: "Early", group: "Discipline", fmt: "int", better: "low" },
   // city (period)
   { key: "cityFills", label: "City form fills", short: "Fills", group: "City", fmt: "int", better: "high" },
   { key: "cityAvg", label: "Form fills / day", short: "Fills/day", group: "City", fmt: "dec1", better: "high" }
 ];
 const GROUP_SRC = {
   Calling: "DB Calls (New Dump)", Productivity: "DB Calls + DB Leads (New Dump)", "TT Analysis": "DB Calls (New Dump)",
-  "Follow-ups": "DB FU (FU Summary Calc)", NSAT: "DB NSAT (NSAT Summary Calc)", City: "DB City (City Tracker)"
+  "Follow-ups": "DB FU (FU Summary Calc)", NSAT: "DB NSAT (NSAT Summary Calc)", City: "DB City (City Tracker)",
+  Discipline: "DB Day + DB Breaks (New Dump)"
 };
 const M = Object.fromEntries(METRICS.map((m) => [m.key, m]));
 M.score = { key: "score", label: "Overall score", short: "Score", group: "Score", fmt: "score", better: "high" };
-const SCORE_KEYS = ["ttAvg", "ccAvg", "ecAvg", "ecRate", "autoEffPct", "nsatHWPct", "nsatActual", "fuOverduePct", "cityFills"];
+const SCORE_KEYS = ["ttAvg", "ccAvg", "ecAvg", "ecRate", "autoEffPct", "nsatHWPct", "nsatActual", "fuOverduePct", "cityFills", "disciplineScore"];
 const fmt = (key, v) => FMT[M[key] ? M[key].fmt : "dec1"](v);
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
@@ -748,7 +819,23 @@ function computeRows(model, tl, period, lf) {
       r.cityFills = sum(inP.map((d) => p.cityDaily[d]));
       r.cityAvg = dates.length ? r.cityFills / dates.length : null;
     }
-    if (r.ttTotal == null && r.nsat == null && r.fu == null && r.cityFills == null && r.ucTotal == null) continue;
+    // discipline
+    const disc = disciplineDays(p, dates);
+    if (disc.length) {
+      const n = disc.length;
+      const span = sum(disc.map((x) => x.span)), busy = sum(disc.map((x) => x.busy));
+      const within = disc.filter((x) => x.brMin <= CONFIG.RULES.allowedBreak).length;
+      const late = disc.filter((x) => x.late).length, early = disc.filter((x) => x.early).length;
+      Object.assign(r, {
+        discDays: disc, loginAvg: sum(disc.map((x) => x.first)) / n, logoutAvg: sum(disc.map((x) => x.last)) / n,
+        spanAvg: span / n, busyAvg: busy / n, utilPct: span ? (busy / span) * 100 : null,
+        breaksPerDay: sum(disc.map((x) => x.brs.length)) / n, breakMinAvg: sum(disc.map((x) => x.brMin)) / n,
+        longestBreak: Math.max(0, ...disc.flatMap((x) => x.brs.map((b) => b.m))),
+        adherencePct: (within / n) * 100, lateDays: late, earlyDays: early, overBreakDays: n - within,
+        disciplineScore: ((within / n) * 100 + ((n - late) / n) * 100 + ((n - early) / n) * 100) / 3
+      });
+    }
+    if (r.ttTotal == null && r.nsat == null && r.fu == null && r.cityFills == null && r.ucTotal == null && !r.discDays) continue;
     rows.push(r);
   }
 
@@ -769,6 +856,18 @@ function computeRows(model, tl, period, lf) {
     r.score = ps.length >= 3 ? sum(ps) / ps.length : null;
   }
   return { rows, dates };
+}
+
+/** per-day discipline facts for the period (days with at least 10 min of dial + talk) */
+function disciplineDays(p, dates) {
+  const R = CONFIG.RULES;
+  const sb = clockMin(R.startBy), ea = clockMin(R.endAfter);
+  return dates.filter((d) => p.days[d] && p.days[d].busy >= 600).map((d) => {
+    const x = p.days[d];
+    const brs = (p.breaks[d] || []).filter((b) => b.m >= R.breakMin);
+    return { d, first: x.first, last: x.last, span: Math.max(0, x.last - x.first), busy: x.busy / 60, dials: x.dials, conn: x.conn,
+      brs, brMin: sum(brs.map((b) => b.m)), late: x.first > sb, early: x.last < ea };
+  });
 }
 
 function teamAvg(rows, key) {
@@ -934,6 +1033,7 @@ const PAGES = {
   counselor: { title: "Counselor 1:1", sub: () => `Basic details, team comparison and trends · ${periodLabel()}` },
   compare: { title: "Compare", sub: () => `Every metric side by side · ${periodLabel()}` },
   calling: { title: "DOD Talktime · Connected · Effective", sub: () => `${scopeLabel()} · ${periodLabel()}` },
+  discipline: { title: "Break & Discipline", sub: () => `Breaks = gaps of ${CONFIG.RULES.breakMin}+ min between calls · ${scopeLabel()} · ${periodLabel()}` },
   ttanalysis: { title: "TT Analysis", sub: () => `Auto-dial talktime distribution · ${scopeLabel()} · ${periodLabel()}` },
   followups: { title: "Follow-ups", sub: () => `${scopeLabel()} · Dump date ${S.model.fuDump ? niceDate(S.model.fuDump) : "–"}${lfLabel()}` },
   nsat: { title: "NSAT Leads", sub: () => `${scopeLabel()} · Dump date ${S.model.nsatDump ? niceDate(S.model.nsatDump) : "–"}${lfLabel()}` },
@@ -1031,7 +1131,7 @@ function renderOverview() {
 }
 
 /* ---------------- Leaderboard ---------------- */
-const LB_COLS = ["ttAvg", "ccAvg", "ecAvg", "ecRate", "autoEffPct", "nsatHWPct", "nsatActual", "fuOverduePct", "cityFills"];
+const LB_COLS = ["ttAvg", "ccAvg", "ecAvg", "ecRate", "disciplineScore", "breakMinAvg", "autoEffPct", "nsatHWPct", "nsatActual", "fuOverduePct", "cityFills"];
 function renderLeaderboard() {
   const { rows } = current();
   const key = S.lbKey;
@@ -1094,7 +1194,7 @@ function renderCounselor() {
   const weak = pcts.filter(([, v]) => v <= 40).sort((a, b) => a[1] - b[1]).slice(0, 4);
   const li = ([k]) => `<li><span>•</span><span><b>${esc(M[k].label)}</b>: ${fmt(k, r[k])} <span class="muted">(team avg ${fmt(k, teamAvg(teamRows, k))})</span></span></li>`;
 
-  const groups = ["Calling", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
+  const groups = ["Calling", "Discipline", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
   const tiles = groups.map((g) => {
     const ms = METRICS.filter((m) => m.group === g && r[m.key] != null);
     if (!ms.length) return "";
@@ -1165,6 +1265,7 @@ function renderCounselor() {
       ${card("Auto call duration mix", "% of auto connected calls · counselor vs average", chartBox("clDur"))}
     </div>
     <div class="section">${sectionHead("NSAT funnel", "Leads → walk-in → conversion" + lfLabel())}${funnel}</div>
+    ${r.discDays ? `<div class="section">${sectionHead("Daily timeline", `First call → last call, breaks ≥ ${CONFIG.RULES.breakMin} min in red · allowed break ${FMT.hm(CONFIG.RULES.allowedBreak)}/day · ${periodLabel()}`)}<div class="card">${timelineHtml(r.discDays.slice().reverse().map((x) => ({ label: niceDate(x.d), sub: new Date(x.d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" }), x })))}</div></div>` : ""}
     ${tiles}
     ${dayTable}`;
 
@@ -1226,7 +1327,7 @@ function renderCompare() {
   const best = (k) => { const l = rankBy(scopeRows.slice(), k).filter((r) => r[k] != null); return l[0] || null; };
 
   let wins = 0, tot = 0;
-  const groups = ["Calling", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
+  const groups = ["Calling", "Discipline", "Productivity", "TT Analysis", "Follow-ups", "NSAT", "City"];
   const body = groups.map((g) => {
     const ms = METRICS.filter((m) => m.group === g && (A[m.key] != null || avg[m.key] != null));
     if (!ms.length) return "";
@@ -1335,6 +1436,103 @@ function renderCalling() {
       key === "tt" ? [] : [lineDs("Target", actCount.map((c) => (c ? c * target : null)), C.avg, { borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, type: "line", cubicInterpolationMode: "default", tension: 0 })]) },
     options: baseOpts({ plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${c.dataset.label}: ${key === "tt" ? FMT.hm(c.raw * 60) : FMT.int(c.raw)}`) }) }),
     plugins: key === "tt" ? [avgLinePlugin(CONFIG.TARGET.ttPerDayMin / 60, "4h target")] : [] });
+}
+
+/* ---------------- Break & discipline ---------------- */
+const RULE_OPTS = {
+  breakMin: [10, 15, 20, 30].map((v) => [String(v), v + " min"]),
+  allowedBreak: [30, 45, 60, 75, 90, 120].map((v) => [String(v), FMT.hm(v) + " h"]),
+  startBy: ["09:00", "09:30", "09:45", "10:00", "10:15", "10:30", "11:00"].map((v) => [v, FMT.clock(clockMin(v))]),
+  endAfter: ["17:00", "18:00", "18:30", "19:00", "19:30", "20:00", "21:00"].map((v) => [v, FMT.clock(clockMin(v))])
+};
+function loadRules() { try { const r = JSON.parse(localStorage.getItem("cr-rules") || "null"); if (r) Object.assign(CONFIG.RULES, r); } catch (e) {} }
+function saveRules() { try { localStorage.setItem("cr-rules", JSON.stringify(CONFIG.RULES)); } catch (e) {} }
+
+/** items: [{label, sub, x: discipline day, open?}] -> HTML timeline (Gantt-style) */
+function timelineHtml(items) {
+  if (!items.length) return '<div class="empty">No calling activity</div>';
+  const R = CONFIG.RULES;
+  let lo = Math.min(...items.map((i) => i.x.first)), hi = Math.max(...items.map((i) => i.x.last));
+  lo = Math.min(Math.floor(lo / 60) * 60, 9 * 60); hi = Math.max(Math.ceil(hi / 60) * 60, 20 * 60);
+  const pos = (m) => (((m - lo) / (hi - lo)) * 100).toFixed(2) + "%";
+  const hours = []; for (let h = lo; h <= hi; h += 60) hours.push(h);
+  const sb = clockMin(R.startBy), ea = clockMin(R.endAfter);
+  const axis = `<div class="tl-row tl-axis"><div></div><div class="tl-track tl-scale">${hours.map((h) => `<span style="left:${pos(h)}">${FMT.clock(h).replace(":00 ", " ")}</span>`).join("")}</div><div class="tl-meta"><span>First</span><span>Last</span><span>Breaks</span><span>Break time</span></div></div>`;
+  return `<div class="timeline">${axis}${items.map((it) => {
+    const x = it.x;
+    const over = x.brMin > R.allowedBreak;
+    return `<div class="tl-row ${it.open ? "click" : ""}" ${it.open ? `data-open="${esc(it.open)}"` : ""}>
+      <div class="tl-name"><div class="p-name">${esc(it.label)}</div><div class="p-sub">${esc(it.sub || "")}</div></div>
+      <div class="tl-track">
+        ${hours.map((h) => `<i class="tl-grid" style="left:${pos(h)}"></i>`).join("")}
+        <i class="tl-rule" style="left:${pos(sb)}" title="Start by ${R.startBy}"></i><i class="tl-rule" style="left:${pos(ea)}" title="End after ${R.endAfter}"></i>
+        <div class="tl-span" style="left:${pos(x.first)};width:calc(${pos(x.last)} - ${pos(x.first)})" title="Working ${FMT.clock(x.first)} – ${FMT.clock(x.last)} · dial + talk ${FMT.hm(x.busy)}"></div>
+        ${x.brs.map((b) => `<div class="tl-brk ${b.m > 30 ? "long" : ""}" style="left:${pos(b.s)};width:calc(${pos(b.e)} - ${pos(b.s)})" title="Break ${FMT.clock(b.s)} – ${FMT.clock(b.e)} · ${b.m} min"></div>`).join("")}
+      </div>
+      <div class="tl-meta"><span class="${x.late ? "c-bad" : ""}">${FMT.clock(x.first)}</span><span class="${x.early ? "c-bad" : ""}">${FMT.clock(x.last)}</span><span>${x.brs.length}</span><span class="${over ? "c-bad" : "c-good"}"><b>${FMT.hm(x.brMin)}</b></span></div>
+    </div>`;
+  }).join("")}</div>
+  <div class="tl-legend"><span><i class="lg-span"></i>Working span (first call → last call)</span><span><i class="lg-brk"></i>Break ≥ ${R.breakMin} min</span><span><i class="lg-long"></i>Break > 30 min</span><span><i class="lg-rule"></i>Start by ${FMT.clock(sb)} / end after ${FMT.clock(ea)}</span><span>Red time = late start, early end or over ${FMT.hm(R.allowedBreak)} break</span></div>`;
+}
+
+function renderDiscipline() {
+  const { rows, dates } = current();
+  const R = CONFIG.RULES;
+  const list = rows.filter((r) => r.discDays && r.discDays.length);
+  const ruleBar = `<div class="card" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+      ${[["breakMin", "Count a break when gap ≥"], ["allowedBreak", "Allowed break / day"], ["startBy", "Start by"], ["endAfter", "End after"]].map(([k, l]) => `<div class="field"><label>${l}</label>${selectHtml("rule_" + k, RULE_OPTS[k], String(R[k]))}</div>`).join("")}
+      <div class="muted small" style="margin-left:auto;max-width:360px">Break = gap between the end of one call and the start of the next. Rules are saved in this browser.</div>
+    </div>`;
+  if (!list.length) { $("page-discipline").innerHTML = ruleBar + '<div class="empty">No calling activity in this period.</div>'; bindRules(); return; }
+  const dayOpts = Array.from(new Set(list.flatMap((r) => r.discDays.map((x) => x.d)))).sort().reverse();
+  if (!S.discDay || !dayOpts.includes(S.discDay)) S.discDay = dayOpts[0];
+  const today = list.map((r) => ({ r, x: r.discDays.find((x) => x.d === S.discDay) })).filter((o) => o.x)
+    .sort((a, b) => b.x.brMin - a.x.brMin);
+  const allDays = list.flatMap((r) => r.discDays);
+  const nD = allDays.length;
+  const ranked = rankBy(list, "disciplineScore");
+  const cols = ["adherencePct", "breakMinAvg", "breaksPerDay", "longestBreak", "loginAvg", "logoutAvg", "spanAvg", "busyAvg", "utilPct", "lateDays", "earlyDays"];
+  const avgBreak = teamAvg(list, "breakMinAvg");
+  $("page-discipline").innerHTML = ruleBar + `
+    <div class="section kpis">
+      ${kpi("Discipline score", FMT.score(teamAvg(list, "disciplineScore")), "avg of break adherence, on-time start, full day")}
+      ${kpi("Break adherence", FMT.pct(nD ? (allDays.filter((x) => x.brMin <= R.allowedBreak).length / nD) * 100 : null), `days within ${FMT.hm(R.allowedBreak)} break`)}
+      ${kpi("Break time / day", FMT.hm(avgBreak), `${FMT.dec1(teamAvg(list, "breaksPerDay"))} breaks per day`)}
+      ${kpi("Late starts", FMT.int(allDays.filter((x) => x.late).length), `of ${nD} days · after ${FMT.clock(clockMin(R.startBy))}`)}
+      ${kpi("Early ends", FMT.int(allDays.filter((x) => x.early).length), `of ${nD} days · before ${FMT.clock(clockMin(R.endAfter))}`)}
+      ${kpi("Utilisation", FMT.pct(teamAvg(list, "utilPct")), `dial + talk ${FMT.hm(teamAvg(list, "busyAvg"))} of ${FMT.hm(teamAvg(list, "spanAvg"))} span`)}
+    </div>
+    <div class="section">${sectionHead("Day timeline", "Every counselor's day: working span with breaks · sorted by break time · click a row for the 1:1 view", `<div class="field"><label>Day</label>${selectHtml("discDay", dayOpts.map((d) => [d, niceDate(d) + " · " + new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })]), S.discDay)}</div>`)}
+      <div class="card">${timelineHtml(today.map((o) => ({ label: o.r.name, sub: tlName(o.r.tl), x: o.x, open: o.r.email })))}</div>
+    </div>
+    <div class="section grid g2">
+      ${card("Break time per day", `Average per counselor · dashed line = allowed ${FMT.hm(R.allowedBreak)}`, `<div class="chart-box" style="height:${Math.max(340, list.length * 22 + 60)}px"><canvas id="discBrk"></canvas></div>`)}
+      ${card("Utilisation", "Dial + talk time as % of the working span · dashed line = average", `<div class="chart-box" style="height:${Math.max(340, list.length * 22 + 60)}px"><canvas id="discUtil"></canvas></div>`)}
+    </div>
+    <div class="section card" style="padding:6px"><div class="table-wrap"><table class="data">
+      <thead><tr><th>#</th><th>Counselor</th><th class="num">Score</th><th class="num">Days</th>${cols.map((k) => `<th class="num" title="${esc(M[k].label)}">${esc(M[k].short)}</th>`).join("")}</tr></thead>
+      <tbody>${ranked.map((r) => `<tr class="click" data-open="${esc(r.email)}"><td>${rankBadge(r._rank)}</td><td>${personCell(r, tlName(r.tl))}</td><td class="num"><b>${FMT.score(r.disciplineScore)}</b></td><td class="num">${r.discDays.length}</td>
+        ${cols.map((k) => { const v = r[k]; const bad = (k === "breakMinAvg" && v > R.allowedBreak) || (k === "lateDays" && v > 0) || (k === "earlyDays" && v > 0) || (k === "adherencePct" && v < 70); return `<td class="num ${bad ? "c-bad" : ""}">${fmt(k, v)}</td>`; }).join("")}</tr>`).join("")}</tbody>
+    </table></div></div>
+    <p class="note">Discipline score = average of break adherence % (days within the allowed break), on-time start % and full-day % (last call after the end time). Utilisation = dial + talk time (ringing + talk) ÷ time between first and last call. First/last call come from call timestamps, so the real login may be earlier. Source: DB Day + DB Breaks (New Dump).</p>`;
+  bindRules();
+  $("discDay").onchange = (e) => { S.discDay = e.target.value; renderDiscipline(); };
+  const bl = list.slice().sort((a, b) => b.breakMinAvg - a.breakMinAvg);
+  chart("discBrk", { type: "bar", data: { labels: bl.map((r) => r.name), datasets: [barDs("Break time / day", bl.map((r) => +(r.breakMinAvg / 60).toFixed(2)), bl.map((r) => (r.breakMinAvg > R.allowedBreak ? C.s2 : C.s1)))] },
+    options: baseOpts({ indexAxis: "y", interaction: { mode: "nearest", axis: "y", intersect: false }, plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${FMT.hm(bl[c.dataIndex].breakMinAvg)} per day · ${FMT.dec1(bl[c.dataIndex].breaksPerDay)} breaks`) }),
+      scales: { x: { grid: { color: C.grid }, ticks: { color: C.text }, beginAtZero: true, border: { display: false }, title: { display: true, text: "hours", color: C.text } }, y: { grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } } }),
+    plugins: [avgLinePlugin(R.allowedBreak / 60, "Allowed " + FMT.hm(R.allowedBreak), true)] });
+  const ul = list.slice().sort((a, b) => (b.utilPct || 0) - (a.utilPct || 0));
+  chart("discUtil", { type: "bar", data: { labels: ul.map((r) => r.name), datasets: [barDs("Utilisation", ul.map((r) => +(r.utilPct || 0).toFixed(1)), C.s3)] },
+    options: baseOpts({ indexAxis: "y", interaction: { mode: "nearest", axis: "y", intersect: false }, plugins: Object.assign(baseOpts().plugins, { tooltip: tip((c) => ` ${c.raw}% · ${FMT.hm(ul[c.dataIndex].busyAvg)} of ${FMT.hm(ul[c.dataIndex].spanAvg)}`) }),
+      scales: Object.assign(hBarScales(false, true), { y: { grid: { display: false }, ticks: { color: C.text, autoSkip: false, font: { size: 11 } } } }) }),
+    plugins: [avgLinePlugin(teamAvg(list, "utilPct"), "Avg " + FMT.pct(teamAvg(list, "utilPct")), true)] });
+}
+function bindRules() {
+  ["breakMin", "allowedBreak", "startBy", "endAfter"].forEach((k) => {
+    const el = $("rule_" + k);
+    if (el) el.onchange = (e) => { CONFIG.RULES[k] = /Min|Break/.test(k) ? +e.target.value : e.target.value; saveRules(); show(S.page); };
+  });
 }
 
 /* ---------------- TT Analysis ---------------- */
@@ -1515,7 +1713,7 @@ function renderCity() {
   chart("cityChart", { type: "bar", data: { labels: ds.map(niceDate), datasets: [barDs("Form fills", ds.map((d) => sum(list.map((r) => r.p.cityDaily[d] || 0))), C.s3)] }, options: baseOpts() });
 }
 
-const RENDER = { overview: renderOverview, leaderboard: renderLeaderboard, counselor: renderCounselor, compare: renderCompare, calling: renderCalling, ttanalysis: renderTT, followups: renderFU, nsat: renderNSAT, city: renderCity };
+const RENDER = { discipline: renderDiscipline, overview: renderOverview, leaderboard: renderLeaderboard, counselor: renderCounselor, compare: renderCompare, calling: renderCalling, ttanalysis: renderTT, followups: renderFU, nsat: renderNSAT, city: renderCity };
 
 /* =====================================================================
    App shell
@@ -1578,6 +1776,7 @@ async function load() {
 }
 
 function init() {
+  loadRules();
   if (typeof Chart !== "undefined") { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.color = C.text; }
   const h = location.hash.replace("#", "");
   if (RENDER[h]) S.page = h;
