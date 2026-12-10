@@ -454,7 +454,23 @@ function toObjects(rows) {
   return out;
 }
 
+/** fetch with up to 3 attempts (Google's publish endpoint sometimes returns a transient error) */
 async function fetchTab(key) {
+  let last;
+  for (let a = 0; a < 3; a++) {
+    try { return await fetchTabOnce(key); }
+    catch (e) { last = e; await new Promise((r) => setTimeout(r, 1200 * (a + 1))); }
+  }
+  throw last;
+}
+/** run async jobs with limited concurrency, keeping Promise.allSettled-style results */
+async function settleLimited(jobs, limit) {
+  const out = new Array(jobs.length); let i = 0;
+  const worker = async () => { while (i < jobs.length) { const k = i++; try { out[k] = { status: "fulfilled", value: await jobs[k]() }; } catch (e) { out[k] = { status: "rejected", reason: e }; } } };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return out;
+}
+async function fetchTabOnce(key) {
   const t = CONFIG.TABS[key];
   const url = `${CONFIG.PUB_BASE}?gid=${t.gid}&single=true&output=csv&t=${Date.now()}`;
   let res;
@@ -1747,7 +1763,7 @@ function renderSources() {
 async function load() {
   const btn = $("refreshBtn"); btn.classList.add("spin");
   const keys = Object.keys(CONFIG.TABS);
-  const res = await Promise.allSettled(keys.map((k) => fetchTab(k)));
+  const res = await settleLimited(keys.map((k) => () => fetchTab(k)), 3);
   const raw = {}, errs = [];
   keys.forEach((k, i) => {
     if (res[i].status === "fulfilled") { raw[k] = res[i].value; S.status[k] = true; }
