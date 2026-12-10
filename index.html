@@ -355,7 +355,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
     </header>
 
     <main class="content">
-      <div class="loading" id="loading"><div class="loader"></div><div>Sheet se data aa raha hai…</div></div>
+      <div class="loading" id="loading"><div class="loader"></div><div>Loading data from the sheet…</div></div>
       <section class="page" id="page-overview"></section>
       <section class="page" id="page-leaderboard"></section>
       <section class="page" id="page-counselor"></section>
@@ -430,10 +430,10 @@ async function fetchTab(key) {
   const url = `${CONFIG.PUB_BASE}?gid=${t.gid}&single=true&output=csv&t=${Date.now()}`;
   let res;
   try { res = await fetch(url, { cache: "no-store" }); }
-  catch (e) { throw new Error(`${t.name}: sheet tak nahi pahunch paaye (Publish to web band hai ya sign-in maang raha hai)`); }
-  if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (tab publish nahi hai?)`);
+  catch (e) { throw new Error(`${t.name}: could not reach the sheet (Publish to web is off or asks for sign-in)`); }
+  if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (is the tab published?)`);
   const text = await res.text();
-  if (/^\s*</.test(text)) throw new Error(`${t.name}: CSV ki jagah web page mila (sign-in / publish setting check karo)`);
+  if (/^\s*</.test(text)) throw new Error(`${t.name}: got a web page instead of CSV (check sign-in / publish settings)`);
   const rows = parseCSV(text);
   if (rows[0] && /^#(REF|N\/A|VALUE|ERROR)/i.test(String(rows[0][0]))) throw new Error(`${t.name}: sheet formula error ${rows[0][0]}`);
   return toObjects(rows);
@@ -977,7 +977,7 @@ function renderOverview() {
       <div class="card" style="padding:6px"><div class="table-wrap"><table class="data">
         <thead><tr><th>Team lead</th><th class="num">Counselors</th><th class="num">Avg score</th>${cols.map(([k]) => `<th class="num">${esc(M[k].short)}</th>`).join("")}</tr></thead>
         <tbody>${data.map((d) => `<tr class="click" data-tl="${esc(d.t)}"><td><div class="person">${avatar({ email: d.t, name: tlName(d.t) })}<div><div class="p-name">${esc(tlName(d.t))}</div><div class="p-sub">${esc(d.t)}</div></div></div></td><td class="num">${d.n}</td><td class="num"><b>${FMT.score(d.score)}</b></td>${d.v.map((v, i) => `<td class="num ${v != null && v === best[i] ? "win" : ""}">${v != null && v === best[i] ? "✓ " : ""}${fmt(cols[i][0], v)}</td>`).join("")}</tr>`).join("")}</tbody>
-      </table></div></div><p class="note">Row pe click karke us TL ka view kholo.</p></div>`;
+      </table></div></div><p class="note">Click a row to open that TL's view.</p></div>`;
   }
 
   // alerts
@@ -1017,7 +1017,7 @@ function renderOverview() {
       ${mini("nsatActual", "Most actual walk-ins")}
     </div>
     <div class="section">${sectionHead("Needs attention", `${alerts.length} counselor${alerts.length === 1 ? "" : "s"} below target · targets: TT ${FMT.hm(T.ttPerDayMin)}, CC ${T.ccPerDay}, EC ${T.ecPerDay}/day, FU overdue ≤ ${T.fuOverduePct}% (flag at 15% below)`)}
-      <div class="card"><div class="alert-list">${alerts.length ? alerts.map(([t, r, msg]) => `<div class="alert ${t === "warn" ? "warn" : ""}" data-open="${esc(r.email)}"><span class="ic">${t === "warn" ? "⚠️" : "⛔"}</span><span class="t"><b>${esc(r.name)}</b> · ${msg}</span><span class="chip">${esc(tlName(r.tl))}</span></div>`).join("") : '<div class="empty">Sab targets pe hain 🎉</div>'}</div></div>
+      <div class="card"><div class="alert-list">${alerts.length ? alerts.map(([t, r, msg]) => `<div class="alert ${t === "warn" ? "warn" : ""}" data-open="${esc(r.email)}"><span class="ic">${t === "warn" ? "⚠️" : "⛔"}</span><span class="t"><b>${esc(r.name)}</b> · ${msg}</span><span class="chip">${esc(tlName(r.tl))}</span></div>`).join("") : '<div class="empty">Everyone is on target 🎉</div>'}</div></div>
     </div>`;
   document.querySelectorAll("#page-overview [data-tl]").forEach((el) => (el.onclick = () => { S.tl = el.dataset.tl; $("tlFilter").value = S.tl; show("overview"); }));
 
@@ -1070,7 +1070,7 @@ function renderLeaderboard() {
           ${key !== "score" ? `<td class="num">${FMT.score(r.score)}</td>` : ""}</tr>`).join("")}</tbody>
       </table></div>
     </div>
-    <p class="note">Overall score: har counselor ko 9 metrics (${SCORE_KEYS.map((k) => M[k].short).join(", ")}) pe ${S.tl === "all" ? "saare TLs ke counselors" : "apni team"} ke andar percentile milta hai (0 = sabse neeche, 100 = sabse upar), aur score unka average hai. Overdue % mein kam = behtar. Column header pe click karke us metric se rank karo. Row pe click karke 1:1 kholo.</p>`;
+    <p class="note">Overall score: each counselor gets a percentile on 9 metrics (${SCORE_KEYS.map((k) => M[k].short).join(", ")}) within ${S.tl === "all" ? "all counselors in view" : "their team"} (0 = lowest, 100 = highest); the score is the average of those percentiles. For Overdue %, lower is better. Click a column header to rank by that metric. Click a row to open the 1:1 view.</p>`;
   $("lbKey").onchange = (e) => { S.lbKey = e.target.value; renderLeaderboard(); };
   $("lbSearch").oninput = (e) => { S.lbSearch = e.target.value; const pos = e.target.selectionStart; renderLeaderboard(); const el = $("lbSearch"); el.focus(); el.setSelectionRange(pos, pos); };
   document.querySelectorAll("#page-leaderboard th[data-sort]").forEach((th) => (th.onclick = () => { S.lbKey = th.dataset.sort; renderLeaderboard(); }));
@@ -1080,7 +1080,7 @@ function renderLeaderboard() {
 const BUCKETS = ["≤4m", "4–8m", "8–15m", "15–25m", ">25m"];
 function renderCounselor() {
   const { rows, dates } = current();
-  if (!rows.length) { $("page-counselor").innerHTML = '<div class="empty">Is filter mein koi counselor nahi.</div>'; return; }
+  if (!rows.length) { $("page-counselor").innerHTML = '<div class="empty">No counselors match this filter.</div>'; return; }
   const sorted = rows.slice().sort((a, b) => a.name.localeCompare(b.name));
   if (!S.sel || !rows.find((r) => r.email === S.sel)) S.sel = sorted[0].email;
   const r = rows.find((x) => x.email === S.sel);
@@ -1109,7 +1109,7 @@ function renderCounselor() {
       <div class="st"><div class="v">${FMT.int(n.proj)}</div><div class="l">Projected walk-in</div><div class="c">${n.total ? FMT.pct((n.proj / n.total) * 100) : "–"} of leads</div></div>
       <div class="st"><div class="v">${FMT.int(n.actual)}</div><div class="l">Actual walk-in</div><div class="c">${n.proj ? FMT.pct((n.actual / n.proj) * 100) : "–"} of projected</div></div>
       <div class="st"><div class="v">${FMT.int(n.conv)}</div><div class="l">Converted</div><div class="c">${n.actual ? FMT.pct((n.conv / n.actual) * 100) : "–"} of walk-ins</div></div>
-    </div>` : '<div class="empty">NSAT data nahi mila</div>';
+    </div>` : '<div class="empty">No NSAT data for this counselor</div>';
 
   // day-wise table from the feeds
   const allD = Array.from(new Set(Object.keys(r.p.daily).concat(Object.keys(r.p.leadsDaily), Object.keys(r.p.cityDaily)))).filter((d) => !dates.length || dates.includes(d)).sort().reverse();
@@ -1153,8 +1153,8 @@ function renderCounselor() {
       <div class="score-wrap"><div class="score-big">${FMT.score(r.score)}</div><div class="muted small">Overall score</div><div style="margin-top:6px">${myRank ? `<span class="chip accent">Rank ${myRank} of ${scored}</span>` : ""}</div></div>
     </div>
     <div class="section insights">
-      ${card("💪 Strengths", `Top 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, strong.length ? `<ul>${strong.map(li).join("")}</ul>` : '<div class="empty">Abhi koi metric top 40% mein nahi</div>')}
-      ${card("🎯 Focus areas", `Bottom 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, weak.length ? `<ul>${weak.map(li).join("")}</ul>` : '<div class="empty">Koi metric bottom 40% mein nahi 🎉</div>')}
+      ${card("💪 Strengths", `Top 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, strong.length ? `<ul>${strong.map(li).join("")}</ul>` : '<div class="empty">No metric in the top 40% yet</div>')}
+      ${card("🎯 Focus areas", `Bottom 40% among ${S.tl === "all" ? "all counselors" : "the team"}`, weak.length ? `<ul>${weak.map(li).join("")}</ul>` : '<div class="empty">No metric in the bottom 40% 🎉</div>')}
     </div>
     <div class="section grid g2">
       ${card("Talktime per day", "Hours · dashed line = average for the period", chartBox("clTT"))}
@@ -1201,7 +1201,7 @@ function renderCounselor() {
 /* ---------------- Compare: counselor vs team average vs top performer ---------------- */
 function renderCompare() {
   const { rows, dates } = current();
-  if (!rows.length) { $("page-compare").innerHTML = '<div class="empty">Is filter mein koi counselor nahi.</div>'; return; }
+  if (!rows.length) { $("page-compare").innerHTML = '<div class="empty">No counselors match this filter.</div>'; return; }
   const sorted = rows.slice().sort((a, b) => a.name.localeCompare(b.name));
   if (!S.cmpA || !rows.find((r) => r.email === S.cmpA)) S.cmpA = sorted[0].email;
   const A = rows.find((r) => r.email === S.cmpA);
@@ -1254,7 +1254,7 @@ function renderCompare() {
     <div class="card" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
       <div class="field"><label>Counselor</label>${selectHtml("cmpA", sorted.map((x) => [x.email, x.name + " · " + tlName(x.tl)]), A.email)}</div>
       <div class="field"><label>Benchmark</label>${selectHtml("cmpScope", [["team", `Own team (${tlName(A.tl)})`]].concat(multiTL || S.tl === "all" ? [["all", "All counselors in view"]] : []), S.cmpScope)}</div>
-      <div class="muted small" style="margin-left:auto">Har metric pe: counselor vs <b style="color:var(--text)">team average</b> vs <b style="color:var(--text)">top performer</b> (us metric ka best counselor)</div>
+      <div class="muted small" style="margin-left:auto">Every metric: counselor vs <b style="color:var(--text)">team average</b> vs <b style="color:var(--text)">top performer</b> (the best counselor on that metric)</div>
     </div>
     <div class="section grid g3">
       ${side(avatar(A, "lg"), "", "Counselor", esc(A.name), `<span class="chip accent">Score ${FMT.score(myScore)}</span> <span class="chip">${myRank ? "Rank " + myRank + " of " + scored.length : ""}</span>`)}
@@ -1268,7 +1268,7 @@ function renderCompare() {
     <div class="section card" style="padding:6px 6px 2px"><div class="table-wrap"><table class="data">
       <thead><tr><th>Metric</th><th class="num">${esc(A.name)}</th><th class="num">Team avg</th><th class="num">Top performer</th><th class="num">Gap to top</th><th class="num">Rank</th></tr></thead>
       <tbody>${body}</tbody></table></div></div>
-    <p class="note">▲ = team average se behtar, ▼ = kharab (lower-is-better metrics ke liye kam = behtar). Top performer = ${esc(scopeName)} mein us metric pe sabse achha counselor. Overall score yahan isi benchmark group ke andar percentile se nikla hai.</p>
+    <p class="note">▲ = better than the team average, ▼ = worse (for lower-is-better metrics, lower counts as better). Top performer = the best counselor on that metric in ${esc(scopeName)}. Overall score here is the percentile within this benchmark group.</p>
     <div class="section">${sectionHead("Everyone on one metric", `${esc(scopeName)} · dashed line = team average · blue = ${esc(A.name)}, orange = top performer`, `<div class="field">${selectHtml("cmpMetric", METRICS.map((m) => [m.key, m.group + " · " + m.label]), S.cmpMetric)}</div>`)}
       <div class="card">${chartBox("cmpTeam", "tall")}</div></div>`;
   $("cmpA").onchange = (e) => { S.cmpA = e.target.value; renderCompare(); };
@@ -1341,7 +1341,7 @@ function renderCalling() {
 function renderTT() {
   const { rows } = current();
   const list = rows.filter((r) => r.autoCC != null && r.ccTotal).sort((a, b) => (b.autoEffPct || 0) - (a.autoEffPct || 0));
-  if (!list.length) { $("page-ttanalysis").innerHTML = '<div class="empty">Is period mein calls ka data nahi.</div>'; return; }
+  if (!list.length) { $("page-ttanalysis").innerHTML = '<div class="empty">No call data in this period.</div>'; return; }
   const aCC = teamSum(list, "autoCC"), aEC = teamSum(list, "autoEC"), mCC = teamSum(list, "fmCC"), aTT = teamSum(list, "autoTT"), uc = teamSum(list, "ucTotal"), ue = teamSum(list, "ueTotal");
   $("page-ttanalysis").innerHTML = `
     <div class="kpis">
@@ -1384,7 +1384,7 @@ function renderFU() {
   const { rows } = current();
   const list = rows.filter((r) => r.fu && r.fu.total).sort((a, b) => b.fuTotal - a.fuTotal);
   const head = filterBar("fuf");
-  if (!list.length) { $("page-followups").innerHTML = head + '<div class="empty">Is filter mein follow-up data nahi.</div>'; bindFilterBar("fuf"); return; }
+  if (!list.length) { $("page-followups").innerHTML = head + '<div class="empty">No follow-up data for these filters.</div>'; bindFilterBar("fuf"); return; }
   const s = (k) => sum(list.map((r) => r.fu[k] || 0));
   const tot = s("total"), od = s("overdue");
   const dimL = Object.fromEntries(LEAD_DIMS);
@@ -1426,7 +1426,7 @@ function renderNSAT() {
   const { rows } = current();
   const list = rows.filter((r) => r.nsat && r.nsat.total).sort((a, b) => b.nsatHWPct - a.nsatHWPct);
   const head = filterBar("nsf");
-  if (!list.length) { $("page-nsat").innerHTML = head + '<div class="empty">Is filter mein NSAT data nahi.</div>'; bindFilterBar("nsf"); return; }
+  if (!list.length) { $("page-nsat").innerHTML = head + '<div class="empty">No NSAT data for these filters.</div>'; bindFilterBar("nsf"); return; }
   const s = (k) => sum(list.map((r) => r.nsat[k] || 0));
   const tot = s("total"), hw = s("hot") + s("warm"), pj = s("proj"), ac = s("actual");
   const cats = [["hot", "Hot", C.s2], ["warm", "Warm", C.s3], ["cold", "Cold", C.s1], ["junk", "Junk / NI", C.s4], ["notDisposed", "Not disposed", C.gray]];
@@ -1491,7 +1491,7 @@ function renderNSAT() {
 function renderCity() {
   const { rows, dates } = current();
   const list = rows.filter((r) => Object.keys(r.p.cityDaily).length || r.activeDays);
-  if (!list.length) { $("page-city").innerHTML = '<div class="empty">City form fill data nahi mila.</div>'; return; }
+  if (!list.length) { $("page-city").innerHTML = '<div class="empty">No city form fill data.</div>'; return; }
   const ds = dates;
   list.forEach((r) => { if (r.cityFills == null) r.cityFills = 0; });
   const tot = sum(list.map((r) => r.cityFills));
@@ -1530,7 +1530,7 @@ function show(page) {
   if (!S.model) return;
   $("pageTitle").textContent = PAGES[page].title;
   try { $("pageSub").textContent = PAGES[page].sub(); } catch (e) { $("pageSub").textContent = ""; }
-  try { RENDER[page](); } catch (e) { console.error(e); $("page-" + page).innerHTML = `<div class="empty">Ye section render nahi ho paaya: ${esc(e.message)}</div>`; }
+  try { RENDER[page](); } catch (e) { console.error(e); $("page-" + page).innerHTML = `<div class="empty">This section could not be shown: ${esc(e.message)}</div>`; }
   window.scrollTo({ top: 0 });
 }
 
@@ -1560,19 +1560,19 @@ async function load() {
   if (!Object.keys(raw).length) {
     $("live").classList.add("err"); $("updated").textContent = "Load failed";
     $("loading").hidden = false;
-    $("loading").innerHTML = `<div style="text-align:center;max-width:560px;line-height:1.6"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Sheet se data nahi aaya.<br><br>Sheet mein <b>File › Share › Publish to web</b> kholo:<br>1. <b>Entire Document</b> chuno<br>2. <b>Published content &amp; settings</b> mein "Require viewers to sign in" / "Restrict access" <b>off</b> rakho<br>3. <b>Automatically republish when changes are made</b> on rakho, phir <b>Publish</b></div><div class="muted small" style="margin-top:10px">${esc(errs.join(" · "))}</div></div>`;
+    $("loading").innerHTML = `<div style="text-align:center;max-width:560px;line-height:1.6"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Could not load data from the sheet.<br><br>In the sheet, open <b>File › Share › Publish to web</b>:<br>1. Choose <b>Entire Document</b><br>2. Under <b>Published content &amp; settings</b>, turn <b>off</b> "Require viewers to sign in" / "Restrict access"<br>3. Keep <b>Automatically republish when changes are made</b> on, then click <b>Publish</b></div><div class="muted small" style="margin-top:10px">${esc(errs.join(" · "))}</div></div>`;
     return;
   }
   try {
     S.model = buildModel(raw);
   } catch (e) {
-    console.error(e); toast("Data samajhne mein error: " + e.message); return;
+    console.error(e); toast("Could not read the data: " + e.message); return;
   }
   $("loading").hidden = true;
   $("live").classList.toggle("err", errs.length > 0);
   const now = new Date();
   $("updated").textContent = `Updated ${now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}${errs.length ? " · " + errs.length + " tab failed" : ""}`;
-  if (errs.length) toast("Kuch tabs load nahi hue: " + errs.join(" · "));
+  if (errs.length) toast("Some tabs did not load: " + errs.join(" · "));
   fillTLs();
   show(S.page);
 }
