@@ -415,10 +415,12 @@ function parseCSV(text) {
 async function fetchTab(key) {
   const t = CONFIG.TABS[key];
   const url = `${CONFIG.PUB_BASE}?gid=${t.gid}&single=true&output=csv&t=${Date.now()}`;
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status}`);
+  let res;
+  try { res = await fetch(url, { cache: "no-store" }); }
+  catch (e) { throw new Error(`${t.name}: sheet tak nahi pahunch paaye (Publish to web band hai ya sign-in maang raha hai)`); }
+  if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (tab publish nahi hai?)`);
   const text = await res.text();
-  if (/^\s*</.test(text)) throw new Error(`${t.name}: published CSV nahi mila`);
+  if (/^\s*</.test(text)) throw new Error(`${t.name}: CSV ki jagah web page mila (sign-in / publish setting check karo)`);
   return parseCSV(text);
 }
 
@@ -1565,7 +1567,7 @@ async function load() {
   renderSources();
   if (!Object.keys(raw).length) {
     $("live").classList.add("err"); $("updated").textContent = "Load failed";
-    $("loading").innerHTML = `<div style="text-align:center;max-width:520px"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Sheet se data nahi aaya. Check karo ki sheet <b>File › Share › Publish to web</b> pe "Entire document" ke saath published hai.</div><div class="muted small" style="margin-top:8px">${esc(errs.join(" · "))}</div></div>`;
+    $("loading").innerHTML = `<div style="text-align:center;max-width:520px"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Sheet se data nahi aaya.<br><br>Sheet mein <b>File › Share › Publish to web</b> kholo:<br>1. <b>Entire Document</b> chuno, format kuch bhi<br>2. <b>Published content &amp; settings</b> mein "Require viewers to sign in" / "Restrict access" <b>off</b> rakho<br>3. <b>Automatically republish when changes are made</b> on rakho, phir <b>Publish</b></div><div class="muted small" style="margin-top:8px">${esc(errs.join(" · "))}</div></div>`;
     return;
   }
   const model = buildModel({ dod: raw.dod, tt: raw.tt, cl: raw.counselor, city: raw.city, fu: raw.fu, nsat: raw.nsat });
