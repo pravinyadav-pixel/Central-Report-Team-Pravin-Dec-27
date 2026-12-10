@@ -92,12 +92,14 @@ button { font-family: inherit; }
 .main { min-width: 0; }
 .topbar {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
-  gap: 14px; flex-wrap: wrap; padding: 14px 28px; border-bottom: 1px solid var(--border);
+  gap: 14px; flex-wrap: nowrap; padding: 14px 28px; border-bottom: 1px solid var(--border);
   background: rgba(10, 14, 24, 0.78); backdrop-filter: blur(12px);
 }
+.page-title { min-width: 0; flex: 1; }
+.page-title p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-title h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
 .page-title p { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
-.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.controls { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0; }
 .field { display: flex; flex-direction: column; gap: 3px; }
 .field label { font-size: 10.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 select, input[type="text"] {
@@ -300,6 +302,15 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
 .lg-long { background: #dc3c3d; }
 .lg-rule { border-left: 1.5px dashed rgba(195,202,216,0.6); width: 0 !important; height: 12px !important; border-radius: 0 !important; }
 
+/* ---------- campaign chips ---------- */
+.seq { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.camp { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 4px; border-radius: 8px; font-size: 12px; background: rgba(255,255,255,0.05); border: 1px solid var(--border); white-space: nowrap; }
+.camp .n { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font: 700 11px "Space Grotesk", sans-serif; color: #0a0e18; }
+.camp .m { color: var(--text-2); font-size: 11px; }
+.camp.primary { border-color: rgba(245,196,81,0.55); background: rgba(245,196,81,0.08); }
+.seq .arrow { color: var(--text-3); font-size: 11px; }
+.camp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1200px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .g3 { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 @media (max-width: 900px) {
@@ -314,7 +325,9 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
   .kpi-value { font-size: 22px; }
   .topbar { position: static; }
   .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .topbar { padding: 12px 16px; }
+  .topbar { padding: 12px 16px; flex-wrap: wrap; }
+  .page-title p { white-space: normal; }
+  .controls { flex-wrap: wrap; flex-shrink: 1; }
   .content { padding: 18px 14px 50px; }
   .profile { grid-template-columns: auto 1fr; }
   .score-wrap { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 12px; }
@@ -349,6 +362,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
       <a href="#discipline" data-page="discipline"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 1H9v2h6zm-4 13h2V8h-2zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.96 8.96 0 0 0 12 4a9 9 0 1 0 9 9c0-2.12-.74-4.07-1.97-5.61M12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14"/></svg>Break &amp; Discipline</a>
       <div class="nav-label">Reports</div>
       <a href="#calling" data-page="calling"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24 11.4 11.4 0 0 0 3.58.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z"/></svg>DOD TT · CC · EC</a>
+      <a href="#campaigns" data-page="campaigns"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zm-4 6h2v2H3zm4 0h14v2H7z"/></svg>Campaigns (DOD)</a>
       <a href="#ttanalysis" data-page="ttanalysis"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2m4.2 14.2L11 13V7h1.5v5.2l4.5 2.7z"/></svg>TT Analysis</a>
       <a href="#followups" data-page="followups"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m0 16H5V8h14z"/></svg>Follow-ups</a>
       <a href="#nsat" data-page="nsat"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>NSAT Leads</a>
@@ -359,7 +373,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
 
   <div class="main">
     <header class="topbar">
-      <div style="display:flex;align-items:center;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1">
         <button class="btn-icon menu-btn" id="menuBtn" title="Menu"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
         <div class="page-title"><div class="mobile-brand">Central Report : Team Pravin Dec'27</div><h1 id="pageTitle">Overview</h1><p id="pageSub">&nbsp;</p></div>
       </div>
@@ -386,6 +400,7 @@ table.data tfoot td { font-weight: 600; border-top: 1px solid var(--border-2); c
       <section class="page" id="page-compare"></section>
       <section class="page" id="page-discipline"></section>
       <section class="page" id="page-calling"></section>
+      <section class="page" id="page-campaigns"></section>
       <section class="page" id="page-ttanalysis"></section>
       <section class="page" id="page-followups"></section>
       <section class="page" id="page-nsat"></section>
@@ -412,7 +427,8 @@ const CONFIG = {
     fu:    { gid: "9900004", name: "DB FU" },
     city:  { gid: "9900005", name: "DB City" },
     day:   { gid: "9900006", name: "DB Day" },
-    brk:   { gid: "9900007", name: "DB Breaks" }
+    brk:   { gid: "9900007", name: "DB Breaks" },
+    camp:  { gid: "9900008", name: "DB Campaigns" }
   },
   // Discipline rules (editable on the Discipline page; saved in the browser)
   RULES: { breakMin: 15, allowedBreak: 60, startBy: "10:00", endAfter: "19:00" },
@@ -545,7 +561,7 @@ function catKey(c) {
 function buildModel(src) {
   const people = {};
   const tlNames = {};
-  const ensure = (e) => (people[e] = people[e] || { email: e, name: nameFromEmail(e), tl: "", pod: "", daily: {}, leadsDaily: {}, cityDaily: {}, days: {}, breaks: {} });
+  const ensure = (e) => (people[e] = people[e] || { email: e, name: nameFromEmail(e), tl: "", pod: "", daily: {}, leadsDaily: {}, cityDaily: {}, days: {}, breaks: {}, camps: {} });
   const setTL = (p, tl) => { if (tl && isEmail(tl) && !p.tl) p.tl = tl.toLowerCase(); };
   const dates = new Set();
 
@@ -597,6 +613,19 @@ function buildModel(src) {
     const a = clockMin(r.break_start), b = clockMin(r.break_end);
     if (a == null || b == null) continue;
     (p.breaks[d] = p.breaks[d] || []).push({ s: a, e: b, m: num(r.minutes) || b - a });
+  }
+  // auto campaigns worked per day, in the order they started
+  for (const r of src.camp || []) {
+    const e = (r.counselor || "").toLowerCase();
+    const d = toISO(r.date);
+    if (!isEmail(e) || !d || !r.campaign) continue;
+    const p = ensure(e);
+    (p.camps[d] = p.camps[d] || []).push({ c: r.campaign, s: clockMin(r.first_call), e: clockMin(r.last_call), dials: num(r.dials), conn: num(r.connected), tt: num(r.tt_sec) / 60 });
+  }
+  for (const p of Object.values(people)) for (const d of Object.keys(p.camps)) {
+    const l = p.camps[d].sort((a, b) => (a.s == null ? 1e9 : a.s) - (b.s == null ? 1e9 : b.s));
+    // primary = the auto campaign the day started with (earliest first call)
+    l.forEach((x, i) => { x.serial = i + 1; x.primary = i === 0; });
   }
   // city form fills
   for (const r of src.city || []) {
@@ -1049,6 +1078,7 @@ const PAGES = {
   counselor: { title: "Counselor 1:1", sub: () => `Basic details, team comparison and trends · ${periodLabel()}` },
   compare: { title: "Compare", sub: () => `Every metric side by side · ${periodLabel()}` },
   calling: { title: "DOD Talktime · Connected · Effective", sub: () => `${scopeLabel()} · ${periodLabel()}` },
+  campaigns: { title: "Campaigns (DOD)", sub: () => `Auto campaign sequence and primary campaign per counselor · ${scopeLabel()} · ${periodLabel()}` },
   discipline: { title: "Break & Discipline", sub: () => `Breaks = gaps of ${CONFIG.RULES.breakMin}+ min between calls · ${scopeLabel()} · ${periodLabel()}` },
   ttanalysis: { title: "TT Analysis", sub: () => `Auto-dial talktime distribution · ${scopeLabel()} · ${periodLabel()}` },
   followups: { title: "Follow-ups", sub: () => `${scopeLabel()} · Dump date ${S.model.fuDump ? niceDate(S.model.fuDump) : "–"}${lfLabel()}` },
@@ -1282,6 +1312,7 @@ function renderCounselor() {
     </div>
     <div class="section">${sectionHead("NSAT funnel", "Leads → walk-in → conversion" + lfLabel())}${funnel}</div>
     ${r.discDays ? `<div class="section">${sectionHead("Daily timeline", `First call → last call, breaks ≥ ${CONFIG.RULES.breakMin} min in red · allowed break ${FMT.hm(CONFIG.RULES.allowedBreak)}/day · ${periodLabel()}`)}<div class="card">${timelineHtml(r.discDays.slice().reverse().map((x) => ({ label: niceDate(x.d), sub: new Date(x.d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" }), x })))}</div></div>` : ""}
+    ${(() => { const cd = dates.filter((d) => r.p.camps[d]).slice().reverse(); return cd.length ? `<div class="section">${sectionHead("Auto campaigns by day", "① first campaign → last · ★ primary = the campaign the day started with")}<div class="card" style="padding:6px"><div class="table-wrap"><table class="data"><thead><tr><th>Date</th><th>Primary</th><th>Sequence</th></tr></thead><tbody>${cd.map((d) => { const l = r.p.camps[d], p = l.find((x) => x.primary); return `<tr><td><b>${niceDate(d)}</b><div class="p-sub">${new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })}</div></td><td><span class="camp-dot" style="background:${campColor(p.c)}"></span><b>${esc(campShort(p.c))}</b></td><td style="white-space:normal">${seqHtml(l, true)}</td></tr>`; }).join("")}</tbody></table></div></div></div>` : ""; })()}
     ${tiles}
     ${dayTable}`;
 
@@ -1551,6 +1582,82 @@ function bindRules() {
   });
 }
 
+/* ---------------- Campaigns (DOD) ---------------- */
+function campShort(c) { return String(c).replace(/^vp_/i, "").replace(/_roi$/i, ""); }
+const CAMP_PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+let CAMP_COLORS = null;
+function campColor(c) {
+  if (!CAMP_COLORS) {
+    const tot = {};
+    for (const p of Object.values(S.model.people)) for (const l of Object.values(p.camps)) for (const x of l) tot[x.c] = (tot[x.c] || 0) + x.dials;
+    CAMP_COLORS = {};
+    Object.keys(tot).sort((a, b) => tot[b] - tot[a]).forEach((k, i) => (CAMP_COLORS[k] = CAMP_PALETTE[i] || "#7c869c"));
+  }
+  return CAMP_COLORS[c] || "#7c869c";
+}
+function campChip(x, withTime) {
+  return `<span class="camp ${x.primary ? "primary" : ""}" title="${esc(x.c)} · ${FMT.clock(x.s)} – ${FMT.clock(x.e)} · ${x.dials} dials · ${x.conn} connected · ${FMT.hm(x.tt)} talktime${x.primary ? " · primary (first auto campaign of the day)" : ""}">
+    <span class="n" style="background:${campColor(x.c)}">${x.serial}</span>${x.primary ? "★ " : ""}<b>${esc(campShort(x.c))}</b>
+    ${withTime ? `<span class="m">${FMT.clock(x.s)}–${FMT.clock(x.e)} · ${x.dials} dials · ${x.conn} conn · ${FMT.hm(x.tt)}</span>` : `<span class="m">${x.dials}</span>`}</span>`;
+}
+function seqHtml(list, withTime) { return `<div class="seq">${list.map((x, i) => (i ? '<span class="arrow">→</span>' : "") + campChip(x, withTime)).join("")}</div>`; }
+
+function renderCampaigns() {
+  const { rows, dates } = current();
+  const list = rows.filter((r) => dates.some((d) => r.p.camps[d]));
+  if (!list.length) { $("page-campaigns").innerHTML = '<div class="empty">No auto campaign calls in this period.</div>'; return; }
+  const dayOpts = dates.filter((d) => list.some((r) => r.p.camps[d])).slice().reverse();
+  if (!S.campDay || !dayOpts.includes(S.campDay)) S.campDay = dayOpts[0];
+  const D = S.campDay;
+  const today = list.filter((r) => r.p.camps[D]).map((r) => ({ r, l: r.p.camps[D], prim: r.p.camps[D].find((x) => x.primary) }));
+  // campaign summary for the day
+  const byC = {};
+  for (const o of today) for (const x of o.l) {
+    const c = byC[x.c] || (byC[x.c] = { c: x.c, people: 0, primary: 0, dials: 0, conn: 0, tt: 0, first: 1e9, last: 0 });
+    c.people++; if (x.primary) c.primary++; c.dials += x.dials; c.conn += x.conn; c.tt += x.tt;
+    if (x.s != null) c.first = Math.min(c.first, x.s); if (x.e != null) c.last = Math.max(c.last, x.e);
+  }
+  const camps = Object.values(byC).sort((a, b) => b.dials - a.dials);
+  const sumD = sum(camps.map((c) => c.dials)), sumC = sum(camps.map((c) => c.conn));
+  // period: how often each campaign was primary per counselor
+  const primCount = {};
+  for (const r of list) for (const d of dates) { const p = (r.p.camps[d] || []).find((x) => x.primary); if (p) { const o = (primCount[r.email] = primCount[r.email] || {}); o[p.c] = (o[p.c] || 0) + 1; } }
+  const matrixDates = dates.filter((d) => list.some((r) => r.p.camps[d])).slice().reverse();
+
+  $("page-campaigns").innerHTML = `
+    <div class="card" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+      <div class="field"><label>Day</label>${selectHtml("campDay", dayOpts.map((d) => [d, niceDate(d) + " · " + new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" })]), D)}</div>
+      <div class="muted small" style="margin-left:auto;max-width:520px">Auto campaigns only (follow-up, manual and attendance calls excluded). Order = time of the first call in each campaign. ★ Primary = the auto campaign the counselor started the day with.</div>
+    </div>
+    <div class="section kpis">
+      ${kpi("Campaigns run", FMT.int(camps.length), niceDate(D))}
+      ${kpi("Counselors on auto", FMT.int(today.length), `${FMT.dec1(today.length ? sum(today.map((o) => o.l.length)) / today.length : 0)} campaigns each on avg`)}
+      ${kpi("Dials", FMT.int(sumD), "auto campaigns")}
+      ${kpi("Connected", FMT.int(sumC), sumD ? FMT.pct((sumC / sumD) * 100) + " connect rate" : "–")}
+      ${kpi("Switched campaigns", FMT.int(today.filter((o) => o.l.length > 1).length), "counselors on 2+ campaigns")}
+    </div>
+    <div class="section">${sectionHead("Campaign summary", niceDate(D))}
+      <div class="card" style="padding:6px"><div class="table-wrap"><table class="data">
+        <thead><tr><th>Campaign</th><th class="num">Counselors</th><th class="num">Primary for</th><th class="num">Dials</th><th class="num">Connected</th><th class="num">Connect %</th><th class="num">Talktime</th><th class="num">TT / connected</th><th class="num">Running</th></tr></thead>
+        <tbody>${camps.map((c) => `<tr><td><span class="camp-dot" style="background:${campColor(c.c)}"></span><b>${esc(campShort(c.c))}</b><div class="p-sub">${esc(c.c)}</div></td><td class="num">${c.people}</td><td class="num">${c.primary}</td><td class="num"><b>${FMT.int(c.dials)}</b></td><td class="num">${FMT.int(c.conn)}</td><td class="num">${c.dials ? FMT.pct((c.conn / c.dials) * 100) : "–"}</td><td class="num">${FMT.hm(c.tt)}</td><td class="num">${c.conn ? FMT.ms((c.tt * 60) / c.conn) : "–"}</td><td class="num">${FMT.clock(c.first)} – ${FMT.clock(c.last)}</td></tr>`).join("")}</tbody>
+      </table></div></div>
+    </div>
+    <div class="section">${sectionHead("Counselor campaign sequence", `${niceDate(D)} · ① first campaign → last · hover a chip for details`)}
+      <div class="card" style="padding:6px"><div class="table-wrap"><table class="data">
+        <thead><tr><th>Counselor</th><th>Primary campaign</th><th class="num">Campaigns</th><th>Sequence</th></tr></thead>
+        <tbody>${today.sort((a, b) => a.r.name.localeCompare(b.r.name)).map((o) => `<tr class="click" data-open="${esc(o.r.email)}"><td>${personCell(o.r, tlName(o.r.tl))}</td><td><span class="camp-dot" style="background:${campColor(o.prim.c)}"></span><b>${esc(campShort(o.prim.c))}</b><div class="p-sub">${o.prim.dials} dials · ${o.prim.conn} conn · ${FMT.hm(o.prim.tt)}</div></td><td class="num">${o.l.length}</td><td style="white-space:normal">${seqHtml(o.l, true)}</td></tr>`).join("")}</tbody>
+      </table></div></div>
+    </div>
+    <div class="section">${sectionHead("Primary campaign by day", `${periodLabel()} · first auto campaign each morning`)}
+      <div class="card" style="padding:6px"><div class="table-wrap"><table class="data">
+        <thead><tr><th>Counselor</th><th>Most frequent primary</th>${matrixDates.map((d) => `<th>${niceDate(d)}</th>`).join("")}</tr></thead>
+        <tbody>${list.slice().sort((a, b) => a.name.localeCompare(b.name)).map((r) => { const pc = Object.entries(primCount[r.email] || {}).sort((a, b) => b[1] - a[1])[0]; return `<tr class="click" data-open="${esc(r.email)}"><td>${personCell(r, tlName(r.tl))}</td><td>${pc ? `<span class="camp-dot" style="background:${campColor(pc[0])}"></span>${esc(campShort(pc[0]))} <span class="muted small">${pc[1]} day${pc[1] > 1 ? "s" : ""}</span>` : "–"}</td>${matrixDates.map((d) => { const l = r.p.camps[d]; const p = l && l.find((x) => x.primary); return `<td title="${l ? esc(l.map((x) => x.serial + ". " + x.c + " (" + x.dials + ")").join("  →  ")) : ""}">${p ? `<span class="camp-dot" style="background:${campColor(p.c)}"></span><span class="small">${esc(campShort(p.c))}</span>${l.length > 1 ? ` <span class="muted small">+${l.length - 1}</span>` : ""}` : '<span class="muted">·</span>'}</td>`; }).join("")}</tr>`; }).join("")}</tbody>
+      </table></div></div>
+    </div>
+    <p class="note">Source: DB Campaigns (New Dump). Campaign names are shown without the "vp_" prefix and "_roi" suffix; hover for the full name.</p>`;
+  $("campDay").onchange = (e) => { S.campDay = e.target.value; renderCampaigns(); };
+}
+
 /* ---------------- TT Analysis ---------------- */
 function renderTT() {
   const { rows } = current();
@@ -1729,7 +1836,7 @@ function renderCity() {
   chart("cityChart", { type: "bar", data: { labels: ds.map(niceDate), datasets: [barDs("Form fills", ds.map((d) => sum(list.map((r) => r.p.cityDaily[d] || 0))), C.s3)] }, options: baseOpts() });
 }
 
-const RENDER = { discipline: renderDiscipline, overview: renderOverview, leaderboard: renderLeaderboard, counselor: renderCounselor, compare: renderCompare, calling: renderCalling, ttanalysis: renderTT, followups: renderFU, nsat: renderNSAT, city: renderCity };
+const RENDER = { campaigns: renderCampaigns, discipline: renderDiscipline, overview: renderOverview, leaderboard: renderLeaderboard, counselor: renderCounselor, compare: renderCompare, calling: renderCalling, ttanalysis: renderTT, followups: renderFU, nsat: renderNSAT, city: renderCity };
 
 /* =====================================================================
    App shell
@@ -1779,6 +1886,7 @@ async function load() {
   }
   try {
     S.model = buildModel(raw);
+    CAMP_COLORS = null;
   } catch (e) {
     console.error(e); toast("Could not read the data: " + e.message); return;
   }
