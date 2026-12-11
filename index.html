@@ -1890,7 +1890,13 @@ async function load() {
   if (LOADING) return;
   LOADING = true;
   const btn = $("refreshBtn"); btn.classList.add("spin");
-  const keys = Object.keys(CONFIG.TABS);
+  // the open page's tab first, then small fast tabs, heavy call-dump tabs last
+  const PAGE_TAB = { followups: "fu", nsat: "nsat", city: "city", discipline: "brk", campaigns: "camp", calling: "calls" };
+  const ORDER = ["fu", "nsat", "city", "leads", "calls", "day", "camp", "brk"];
+  const keys = Object.keys(CONFIG.TABS).sort((a, b) => {
+    const r = (k) => (k === PAGE_TAB[S.page] ? -1 : ORDER.indexOf(k) < 0 ? 99 : ORDER.indexOf(k));
+    return r(a) - r(b);
+  });
   const raw = Object.assign({}, S.raw || {});
   const errs = [];
   let pending = keys.length, timer = null;
