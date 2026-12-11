@@ -474,11 +474,26 @@ function toObjects(rows) {
 /** fetch with up to 3 attempts (Google's publish endpoint sometimes returns a transient error) */
 async function fetchTab(key) {
   let last;
-  for (let a = 0; a < 2; a++) {
+  for (let a = 0; a < 4; a++) {
     try { return await fetchTabOnce(key); }
-    catch (e) { last = e; await new Promise((r) => setTimeout(r, 1200 * (a + 1))); }
+    catch (e) {
+      last = e;
+      if (/took too long/.test(e.message) && a >= 1) break; // slow tab: don't keep waiting
+      await new Promise((r) => setTimeout(r, 1500 * (a + 1) + Math.random() * 800));
+    }
   }
   throw last;
+}
+/* last good CSV per tab, kept in the browser so the report opens instantly */
+const CACHE_KEY = (k) => "crtp_csv_" + k;
+function cacheGet(k) { try { const v = localStorage.getItem(CACHE_KEY(k)); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function cachePut(k, text) { try { localStorage.setItem(CACHE_KEY(k), JSON.stringify({ at: Date.now(), text })); } catch (e) { /* storage full or blocked */ } }
+function rowsFromText(key, text) {
+  const t = CONFIG.TABS[key];
+  if (/^\s*</.test(text)) throw new Error(`${t.name}: got a web page instead of CSV (check sign-in / publish settings)`);
+  const rows = parseCSV(text);
+  if (rows[0] && /^#(REF|N\/A|VALUE|ERROR)/i.test(String(rows[0][0]))) throw new Error(`${t.name}: sheet formula error ${rows[0][0]}`);
+  return toObjects(rows);
 }
 /** run async jobs with limited concurrency, keeping Promise.allSettled-style results */
 async function settleLimited(jobs, limit) {
@@ -498,10 +513,9 @@ async function fetchTabOnce(key) {
   clearTimeout(timer);
   if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (is the tab published?)`);
   const text = await res.text();
-  if (/^\s*</.test(text)) throw new Error(`${t.name}: got a web page instead of CSV (check sign-in / publish settings)`);
-  const rows = parseCSV(text);
-  if (rows[0] && /^#(REF|N\/A|VALUE|ERROR)/i.test(String(rows[0][0]))) throw new Error(`${t.name}: sheet formula error ${rows[0][0]}`);
-  return toObjects(rows);
+  const objs = rowsFromText(key, text);
+  cachePut(key, text);
+  return objs;
 }
 
 /* ---------------- value helpers ---------------- */
@@ -1868,7 +1882,7 @@ function fillTLs() {
 
 function renderSources() {
   const keys = Object.keys(CONFIG.TABS);
-  $("sources").innerHTML = `<b>Data sources</b>` + keys.map((k) => `<div class="src ${S.status[k] === true ? "ok" : S.status[k] ? "err" : ""}" title="${esc(S.status[k] === true ? "Loaded" : S.status[k] || "Loading…")}"><i></i>${esc(CONFIG.TABS[k].name)}${S.status[k] && S.status[k] !== true ? ' <span style="color:#f87171">· not loaded</span>' : S.status[k] == null ? ' <span>· loading…</span>' : ""}</div>`).join("");
+  $("sources").innerHTML = `<b>Data sources</b>` + keys.map((k) => `<div class="src ${S.status[k] === true ? "ok" : S.status[k] === "cached" ? "" : S.status[k] ? "err" : ""}" title="${esc(S.status[k] === true ? "Loaded" : S.status[k] === "cached" ? "Live fetch failed — showing the last saved copy" : S.status[k] || "Loading…")}"><i></i>${esc(CONFIG.TABS[k].name)}${S.status[k] === "cached" ? ' <span style="color:#fbbf24">· saved copy</span>' : S.status[k] && S.status[k] !== true ? ' <span style="color:#f87171">· not loaded</span>' : S.status[k] == null ? ' <span>· loading…</span>' : ""}</div>`).join("");
 }
 
 let LOADING = false;
@@ -1881,7 +1895,19 @@ async function load() {
   const errs = [];
   let pending = keys.length, timer = null;
   keys.forEach((k) => { S.status[k] = S.status[k] === true ? true : null; });
+  // show the last good copy straight away, then swap in live data as each tab answers
+  let cachedAt = 0;
+  keys.forEach((k) => {
+    if (raw[k]) return;
+    const c = cacheGet(k);
+    if (!c) return;
+    try { raw[k] = rowsFromText(k, c.text); cachedAt = cachedAt ? Math.min(cachedAt, c.at) : c.at; } catch (e) { /* bad cache, ignore */ }
+  });
   renderSources();
+  if (Object.keys(raw).length) {
+    try { S.model = buildModel(raw); S.raw = raw; $("loading").hidden = true; fillTLs(); show(S.page); } catch (e) { console.error(e); }
+    if (cachedAt) $("updated").textContent = "Saved copy from " + new Date(cachedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + " · refreshing…";
+  }
   // rebuild + render whenever a tab arrives, so fast tabs show without waiting for slow ones
   const refresh = () => {
     clearTimeout(timer);
@@ -1896,9 +1922,9 @@ async function load() {
   };
   await settleLimited(keys.map((k) => async () => {
     try { raw[k] = await fetchTab(k); S.status[k] = true; refresh(); }
-    catch (e) { S.status[k] = e.message; errs.push(e.message); }
+    catch (e) { if (raw[k]) S.status[k] = "cached"; else { S.status[k] = e.message; errs.push(e.message); } }
     finally { pending--; renderSources(); }
-  }), 4);
+  }), 3);
   btn.classList.remove("spin");
   LOADING = false;
   renderSources();
