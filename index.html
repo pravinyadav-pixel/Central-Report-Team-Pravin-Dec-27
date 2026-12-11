@@ -433,6 +433,7 @@ const CONFIG = {
   // Discipline rules (editable on the Discipline page; saved in the browser)
   RULES: { breakMin: 15, allowedBreak: 60, startBy: "10:00", endAfter: "19:00" },
   REFRESH_MINUTES: 5,
+  TAB_TIMEOUT_MS: 30000,
   ACTIVE_DAY_MIN: 60,   // a day counts as active when talktime >= 60 min (same as the report)
   TARGET: { ttPerDayMin: 240, ccPerDay: 60, ecPerDay: 25, fuOverduePct: 10 }
 };
@@ -473,7 +474,7 @@ function toObjects(rows) {
 /** fetch with up to 3 attempts (Google's publish endpoint sometimes returns a transient error) */
 async function fetchTab(key) {
   let last;
-  for (let a = 0; a < 3; a++) {
+  for (let a = 0; a < 2; a++) {
     try { return await fetchTabOnce(key); }
     catch (e) { last = e; await new Promise((r) => setTimeout(r, 1200 * (a + 1))); }
   }
@@ -490,8 +491,11 @@ async function fetchTabOnce(key) {
   const t = CONFIG.TABS[key];
   const url = `${CONFIG.PUB_BASE}?gid=${t.gid}&single=true&output=csv&t=${Date.now()}`;
   let res;
-  try { res = await fetch(url, { cache: "no-store" }); }
-  catch (e) { throw new Error(`${t.name}: could not reach the sheet (Publish to web is off or asks for sign-in)`); }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), CONFIG.TAB_TIMEOUT_MS);
+  try { res = await fetch(url, { cache: "no-store", signal: ctl.signal }); }
+  catch (e) { clearTimeout(timer); throw new Error(e.name === "AbortError" ? `${t.name}: sheet took too long to answer` : `${t.name}: could not reach the sheet (Publish to web is off or asks for sign-in)`); }
+  clearTimeout(timer);
   if (!res.ok) throw new Error(`${t.name}: HTTP ${res.status} (is the tab published?)`);
   const text = await res.text();
   if (/^\s*</.test(text)) throw new Error(`${t.name}: got a web page instead of CSV (check sign-in / publish settings)`);
@@ -1864,19 +1868,39 @@ function fillTLs() {
 
 function renderSources() {
   const keys = Object.keys(CONFIG.TABS);
-  $("sources").innerHTML = `<b>Data sources</b>` + keys.map((k) => `<div class="src ${S.status[k] === true ? "ok" : S.status[k] ? "err" : ""}" title="${esc(S.status[k] === true ? "Loaded" : S.status[k] || "Loading")}"><i></i>${esc(CONFIG.TABS[k].name)}</div>`).join("");
+  $("sources").innerHTML = `<b>Data sources</b>` + keys.map((k) => `<div class="src ${S.status[k] === true ? "ok" : S.status[k] ? "err" : ""}" title="${esc(S.status[k] === true ? "Loaded" : S.status[k] || "Loading…")}"><i></i>${esc(CONFIG.TABS[k].name)}${S.status[k] && S.status[k] !== true ? ' <span style="color:#f87171">· not loaded</span>' : S.status[k] == null ? ' <span>· loading…</span>' : ""}</div>`).join("");
 }
 
+let LOADING = false;
 async function load() {
+  if (LOADING) return;
+  LOADING = true;
   const btn = $("refreshBtn"); btn.classList.add("spin");
   const keys = Object.keys(CONFIG.TABS);
-  const res = await settleLimited(keys.map((k) => () => fetchTab(k)), 3);
-  const raw = {}, errs = [];
-  keys.forEach((k, i) => {
-    if (res[i].status === "fulfilled") { raw[k] = res[i].value; S.status[k] = true; }
-    else { S.status[k] = res[i].reason.message; errs.push(res[i].reason.message); }
-  });
+  const raw = Object.assign({}, S.raw || {});
+  const errs = [];
+  let pending = keys.length, timer = null;
+  keys.forEach((k) => { S.status[k] = S.status[k] === true ? true : null; });
+  renderSources();
+  // rebuild + render whenever a tab arrives, so fast tabs show without waiting for slow ones
+  const refresh = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!Object.keys(raw).length) return;
+      try { S.model = buildModel(raw); CAMP_COLORS = null; } catch (e) { console.error(e); toast("Could not read the data: " + e.message); return; }
+      S.raw = raw;
+      $("loading").hidden = true;
+      fillTLs();
+      show(S.page);
+    }, 150);
+  };
+  await settleLimited(keys.map((k) => async () => {
+    try { raw[k] = await fetchTab(k); S.status[k] = true; refresh(); }
+    catch (e) { S.status[k] = e.message; errs.push(e.message); }
+    finally { pending--; renderSources(); }
+  }), 4);
   btn.classList.remove("spin");
+  LOADING = false;
   renderSources();
   if (!Object.keys(raw).length) {
     $("live").classList.add("err"); $("updated").textContent = "Load failed";
@@ -1884,19 +1908,10 @@ async function load() {
     $("loading").innerHTML = `<div style="text-align:center;max-width:560px;line-height:1.6"><div style="font-size:30px">⚠️</div><div style="margin-top:8px">Could not load data from the sheet.<br><br>In the sheet, open <b>File › Share › Publish to web</b>:<br>1. Choose <b>Entire Document</b><br>2. Under <b>Published content &amp; settings</b>, turn <b>off</b> "Require viewers to sign in" / "Restrict access"<br>3. Keep <b>Automatically republish when changes are made</b> on, then click <b>Publish</b></div><div class="muted small" style="margin-top:10px">${esc(errs.join(" · "))}</div></div>`;
     return;
   }
-  try {
-    S.model = buildModel(raw);
-    CAMP_COLORS = null;
-  } catch (e) {
-    console.error(e); toast("Could not read the data: " + e.message); return;
-  }
-  $("loading").hidden = true;
   $("live").classList.toggle("err", errs.length > 0);
   const now = new Date();
-  $("updated").textContent = `Updated ${now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}${errs.length ? " · " + errs.length + " tab failed" : ""}`;
-  if (errs.length) toast("Some tabs did not load: " + errs.join(" · "));
-  fillTLs();
-  show(S.page);
+  $("updated").textContent = `Updated ${now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}${errs.length ? " · " + errs.length + " tab" + (errs.length > 1 ? "s" : "") + " not loaded" : ""}`;
+  if (errs.length) toast("Some tabs did not load (showing the rest): " + errs.join(" · "));
 }
 
 function init() {
